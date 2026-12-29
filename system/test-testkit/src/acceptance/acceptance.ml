@@ -11,7 +11,7 @@ let written : (string * (Frame.case -> unit)) list = Contract.cases @ Runs.cases
 
 let suite : Suite.t =
   { name = "acceptance";
-    arguments = ["HLAB-BUILD"; "HLAB-PACKAGE"; "TEST-COMMAND"; "TOOLCHAINS"; "CAS-TEST-TOOL";
+    arguments = ["HLAB-BUILD"; "HLAB-PACKAGE"; "HLAB-TEST"; "TOOLCHAINS"; "CAS-TEST-TOOL";
                  "TRACER"; "WORKSPACE"];
     cases = fun arguments ->
       let inputs = Frame.inputs arguments in

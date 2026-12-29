@@ -278,9 +278,9 @@ let fresh_environments c =
         "start 3\nreceived/written.txt: written in first\nreceived/fixture.txt: changed fixture\n";
         "start 1\nstate/fixture.txt: changed fixture\n" ]
 
-(* The test file of the project is read as text, by the rule of the suite `labels`: a scenario is
-   declared by a line that starts with "(defscenario " and its name. Its form goes on to the next
-   line that starts with "(". Nothing is evaluated. *)
+(* The test file of the project is read as text, and nothing is evaluated: a scenario is declared by
+   a line that starts with "(defscenario " and its name. Its form goes on to the next line that
+   starts with "(". *)
 
 type token = Word of string | Quoted of string | Mark of char
 
@@ -377,13 +377,13 @@ let state_absent line =
   else line
 
 let capability c =
-  let valid = lines c.valid_configuration in
+  let valid = lines c.valid_settings in
   let label = corpus "reuse-control" in
   let each verb = List.map (fun test -> Printf.sprintf "%s %s %s" verb label test)
       ["zeta"; "alpha"] in
   ignore (build c "warm" ["test-cli:runner"]);
   let c = { c with traced = true } in
-  write c.configuration (text (List.map state_absent valid));
+  write c.settings (text (List.map state_absent valid));
   let missed = request c "absent" [label] in
   expect_status missed 1;
   runs missed (List.map (fun run -> run ^ " unprivileged-namespaces") (each "unavailable"));
@@ -398,7 +398,7 @@ let capability c =
        if entry.kind = File then Some entry.path else None) (Host_files.list c.passes))
     ~evidence:c.passes;
 
-  write c.configuration
+  write c.settings
     (text (List.filter (fun line -> not (String.starts_with ~prefix:"capability " line)) valid));
   let unstated = request c "unstated" [label] in
   expect_status unstated 2;
@@ -411,7 +411,7 @@ let capability c =
   nothing_left c;
   same_lines "the index of passes" ~expected:empty (tree c.passes) ~evidence:c.passes;
 
-  write c.configuration c.valid_configuration;
+  write c.settings c.valid_settings;
   let present = request c "present" [label] in
   succeeded present (each "pass");
   same_keys "the keys, whatever the capability" missed present;
@@ -419,7 +419,7 @@ let capability c =
   nothing_left c;
 
   (* The lines in another order, too. *)
-  write c.configuration (text (List.rev (List.map state_absent valid)));
+  write c.settings (text (List.rev (List.map state_absent valid)));
   let hit = request c "hit" [label] in
   succeeded hit (each "hit");
   same_keys "the keys of the hits" present hit;
@@ -625,7 +625,7 @@ let known_bad c =
   streams directory;
   steps c r made;
 
-  write c.configuration (text (List.map state_absent (lines c.valid_configuration)));
+  write c.settings (text (List.map state_absent (lines c.valid_settings)));
   let refused = ask "refused-capability" in
   result_files (bad refused "unavailable" "refused-capability" test absent_capability) [];
   steps c refused [Child "build"]
@@ -752,11 +752,14 @@ let fill_host_paths directory ~size paths =
   go 0 (size - taken)
 
 let host_paths c =
-  let valid = c.valid_configuration in
+  let valid = c.valid_settings in
   let at name = c.directory / name in
   let visible = "visible on the host\n" in
-  let work = Unix.realpath c.work and traces = at "traces" in
+  let work = Unix.realpath c.work in
   let toolchains = Unix.realpath c.inputs.toolchains in
+  (* What the configuration hides of itself. *)
+  let own = List.map (fun path -> Filename.dirname (Unix.realpath path))
+      [c.build_config; c.builder; c.packager] in
   Unix.mkdir (at "hidden dir") 0o700;
   write (at "hidden dir/sentinel") visible;
   write (at "hidden-file") visible;
@@ -764,42 +767,36 @@ let host_paths c =
     [ at "hidden dir", "directory-link"; at "hidden-file", "file-link";
       at "missing", "dangling-link"; work, "work-link"; "/", "root-link" ];
   let c = { c with work = at "work-link" } in
-  append c.configuration
+  append c.settings
     (text (List.map (fun name -> "hidden-path " ^ at name)
              ["file-link"; "hidden-file"; "dangling-link"; "directory-link";
               "hidden-file/not-a-directory"; "missing"]));
-  let output = at "resolved.output" in
-  let populated = [c.workspace; c.store; c.index; c.passes; c.scratch; traces; toolchains] in
+  let populated = [c.workspace; c.store; c.index; c.passes; c.scratch; toolchains] @ own in
   let line kind path = kind ^ " " ^ path in
   write (c.project / "host-input")
     (text
        ([ line "dir" (at "directory-link"); line "dir" (at "hidden dir");
           line "file" (at "file-link"); line "file" (at "hidden-file");
           line "missing-target" (at "dangling-link"); line "absent" (at "missing") ]
-        @ List.map (line "dir") (output :: populated)
-        @ [line "absent" (work / "requests"); line "absent" (work / "run/in")]));
+        @ List.map (line "dir") populated
+        @ List.map (fun name -> line "absent" (work / name)) ["requests"; "out"; "run/in"]));
   succeeded (request c "prewarm" [corpus "passes"]) ["pass " ^ corpus "passes" ^ " passes"];
-  write (traces / "sentinel") visible;
   let c = { c with traced = true } in
   let label = corpus "host-paths" in
   let r, run =
-    during { c with out = Some output } "resolved" [label] ~killed:false (fun live ->
+    during c "resolved" [label] ~killed:false (fun live ->
       let run = at_gate live ~after:None in
-      write (output / "sentinel") visible;
       List.iter (fun path ->
         if Suite.entries path = [] then
           fail_at path ~expected:"something to hide from the probe" "an empty directory")
-        (output :: populated);
+        populated;
       present (work / "requests/corpus-systemtest.report");
       let hidden = List.sort_uniq String.compare
-          (work :: output :: at "hidden dir" :: at "hidden-file" :: populated) in
+          (work :: at "hidden dir" :: at "hidden-file" :: populated) in
       same_file (run_directory live / "in/host-paths")
         ~expected:("test-host-paths 1\n"
                    ^ String.concat "" (List.map (fun path -> path ^ "\000") hidden));
       release_gate live;
-      (* The listing of --out follows. *)
-      ignore (Host_process.wait_end (command live) ~until:(limit live));
-      Unix.unlink (output / "sentinel");
       run) in
   succeeded r [Printf.sprintf "pass %s wait-for-release" label];
   let directory = passed r label "wait-for-release" in
@@ -813,7 +810,7 @@ let host_paths c =
   List.iter (same_file ~expected:visible) [at "hidden dir/sentinel"; at "hidden-file"];
 
   (* The link is only resolved: nothing is made, locked or removed under a hidden path. *)
-  write c.configuration (valid ^ text [line "hidden-path" (at "root-link")]);
+  write c.settings (valid ^ text [line "hidden-path" (at "root-link")]);
   let r = request c "hidden-root" [corpus "passes"] in
   expect_status r 2;
   diagnostics r
@@ -824,8 +821,8 @@ let host_paths c =
 
   let bound = 1_048_576 in
   List.iter (fun (tag, size) ->
-    let paths = work :: at (tag ^ ".output") :: populated in
-    write c.configuration (valid ^ text (fill_host_paths (at tag) ~size paths));
+    let paths = work :: populated in
+    write c.settings (valid ^ text (fill_host_paths (at tag) ~size paths));
     let r = request c tag [corpus "passes"] in
     if size <= bound then succeeded r ["hit " ^ corpus "passes" ^ " passes"]
     else begin
@@ -839,7 +836,7 @@ let host_paths c =
     nothing_left c)
     ["bound", bound; "over-bound", bound + 1];
 
-  write c.configuration (valid ^ "hidden-path /proc\n");
+  write c.settings (valid ^ "hidden-path /proc\n");
   let label = corpus "reuse-control" in
   let r = request c "proc-hidden" [label] in
   let refusal = "backend process: hidden path /proc is under /proc" in
@@ -857,6 +854,42 @@ let host_paths c =
        "end infrastructure-error"])
     tests;
   nothing_left c
+
+(* A request without a label, in a workspace where the test file of the project is the only one: that
+   of the corpus has scenarios that fail on purpose. *)
+let without_label c =
+  List.iter (fun directory ->
+    let directory = c.workspace / directory in
+    List.iter (fun name ->
+      let file = directory / name / "test.sexp" in
+      if Sys.file_exists file then Unix.unlink file)
+      (Suite.entries directory))
+    ["."; "foundation"; "system"];
+  let source = c.inputs.source / "system/test-cli/tests/acceptance/fixtures/corpus-systemtest" in
+  let declare asked =
+    let definitions = List.filter (fun line -> not (String.starts_with ~prefix:"(defscenario " line))
+        (lines (read (source / "test.fixture"))) in
+    (* What is left of a scenario of several lines starts with a space. *)
+    let last = List.find_index (String.starts_with ~prefix:"             :platform") definitions in
+    write (c.project / "test.sexp")
+      (text (List.filteri (fun i _ -> i <= Option.get last) definitions
+             @ [ "(defscenario z-control (assoc reuse :asked " ^ asked ^ " :tests [\"zeta\" \"alpha\"]))";
+                 "(defscenario a-helper (assoc reuse :asked :by-name";
+                 "  :namespace \"corpus.uses-helper\" :tests [\"check-helper\"]))" ])) in
+  let left_out r = List.filter (String.starts_with ~prefix:"by-name ") (lines r.finished.out) in
+  declare ":with-workspace";
+  let r = request c "without-label" [] in
+  succeeded r (List.map (Printf.sprintf "pass %s %s" (corpus "z-control")) ["zeta"; "alpha"]);
+  same_lines "the scenarios left out" ~expected:["by-name " ^ corpus "a-helper"] (left_out r)
+    ~evidence:r.finished.out_file;
+  declare ":by-name";
+  let r = request c "nothing-to-ask" [] in
+  expect_status r 1;
+  diagnostics r
+    ["error test the workspace holds no scenario that is asked with the workspace"];
+  runs r [];
+  same_lines "the scenarios left out" (left_out r) ~evidence:r.finished.out_file
+    ~expected:(List.map (fun name -> "by-name " ^ corpus name) ["a-helper"; "z-control"])
 
 (* What a second request does (test-cli/docs/cli.md). *)
 
@@ -941,7 +974,7 @@ let reuse c =
   let c = { c with work = c.directory / "moved-work" } in
   Unix.mkdir c.work 0o700;
   Unix.mkdir (c.directory / "another-hidden") 0o700;
-  append c.configuration (text ["hidden-path " ^ c.directory / "another-hidden"]);
+  append c.settings (text ["hidden-path " ^ c.directory / "another-hidden"]);
   let moved = no_build c runner "moved" [] in
   same_tree "the output of the hits" runner.output moved.output;
 
@@ -965,7 +998,8 @@ let reuse c =
   diagnostics cut [Printf.sprintf "error pass-index-corrupt %s: truncated" entry];
   nothing_left c;
   Unix.rename c.passes (c.directory / "evicted-index");
-  ignore (after c r "index-removed" ~again:everything ~rekeyed:[])
+  ignore (after c r "index-removed" ~again:everything ~rekeyed:[]);
+  without_label c
 
 (* The distribution. *)
 

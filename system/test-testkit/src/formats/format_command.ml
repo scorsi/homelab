@@ -73,6 +73,40 @@ let output bytes =
   | None -> Error "the last line has no LF"
   | Some lines -> Ok (List.map output_line lines)
 
+type request = {
+  programs : string list;
+  unended : string;
+  planned : int option;
+  runs : output list;
+}
+
+let planned_line line =
+  match Format_text.cut ' ' line with
+  | Some ("planned", count) when Format_text.is_decimal count -> int_of_string_opt count
+  | _ -> None
+
+let request ~status bytes =
+  let ( let* ) = Result.bind in
+  let rec split before = function
+    | line :: rest -> (
+        match planned_line line, before with
+        | Some count, last :: before -> Ok (List.rev before, last, Some count, rest)
+        | Some _, [] -> Error "nothing comes before the line planned"
+        | None, _ -> split (line :: before) rest)
+    | [] -> Ok (List.rev before, "", None, [])
+  in
+  let* lines = Option.to_result ~none:"the last line has no LF" (Format_text.lines bytes) in
+  let* programs, unended, planned, after = split [] lines in
+  let runs = List.map output_line after in
+  let count = Option.value planned ~default:0 and made = List.length runs in
+  let good = function Run { verb = Hit | Pass; _ } -> true | _ -> false in
+  if List.exists (function Other _ -> true | _ -> false) runs then
+    Error "a line after planned is of no run"
+  else if made > count then Error (Printf.sprintf "%d runs, and planned %d" made count)
+  else if status = 0 && not (made = count && count > 0 && List.for_all good runs) then
+    Error (Printf.sprintf "status 0 with %d lines of runs, and planned %d" made count)
+  else Ok { programs; unended; planned; runs }
+
 let codes =
   [ "usage"; "config"; "index"; "evaluation-syntax"; "evaluation-analysis";
     "evaluation-load"; "evaluation-invalid"; "evaluation-runtime"; "evaluation-time-limit";

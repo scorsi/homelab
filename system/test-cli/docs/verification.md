@@ -1,8 +1,8 @@
 # Verification
 
 What checks the test product from outside it (HOMELAB-ADR-0008): the acceptance suite of the
-command, with its known-bad corpus, and the [suites](#the-suites-of-the-test-product) that [the
-gate](gate.md) starts. The checks themselves are listed where each part is specified:
+command, with its known-bad corpus, and the [suites](#the-suites-of-the-test-product) that
+whoever changes the test product starts. The checks themselves are listed where each part is specified:
 [runs](../../test-engine/docs/runs.md#checks),
 [test files](../../test-engine/docs/test-files.md#checks),
 [planning](../../test-engine/docs/planning.md#checks),
@@ -22,23 +22,31 @@ product](../../test-testkit/README.md#what-it-may-link-and-what-it-may-not) and 
 the host, by no run.
 
 ```
-checks acceptance HLAB-BUILD HLAB-PACKAGE TEST-COMMAND TOOLCHAINS CAS-TEST-TOOL TRACER
+checks acceptance HLAB-BUILD HLAB-PACKAGE HLAB-TEST TOOLCHAINS CAS-TEST-TOOL TRACER
                   WORKSPACE WORK [CASE...]
 ```
 
-- `HLAB-BUILD`, `HLAB-PACKAGE` and `TEST-COMMAND` are restored executables; `TOOLCHAINS` is the
+- **The harness starts the command as a person does**: in a workspace that it made, a copy of
+  `WORKSPACE`, with a configuration file that it wrote for the case, whose nine lines name
+  directories of the case. It gives the command no option but `--config`.
+- `HLAB-BUILD`, `HLAB-PACKAGE` and `HLAB-TEST` are restored executables, those that the
+  workspace builds and not the installed ones; `TOOLCHAINS` is the
   directory of the pinned toolchains, which the build configurations name. **The test
   configuration hides it only for the requests whose scenarios build nothing**: a scenario
   that makes the engine build, as `build-systemtest:distribution`, [needs it
-  seen](cli.md#toolchains). **The test configuration of a case has one `hidden-path`,
-  `TOOLCHAINS`, and none in the two cases whose requests hold that scenario**,
-  `build-systemtest` and `distribution`: its second test builds inside an environment, and
-  fails with `error toolchain` where the root is hidden. That a program runs with the
+  seen](cli.md#toolchains). **The test configuration of a case hides `TOOLCHAINS`, but in the
+  two cases whose requests hold that scenario**, `build-systemtest` and `distribution`: its
+  second test builds inside an environment, and fails with `error toolchain` where the root
+  is hidden. **Every configuration of a case [hides its own
+  files](cli.md#a-configuration-hides-its-own-files)**: one line for the directory of the
+  case that holds the three files, one for the directory of each restored executable; the
+  case `config` leaves each out in turn. That a program runs with the
   toolchains hidden is shown by `host-paths` and by [`checks
   isolation`](../../test-testkit/docs/checks.md#isolation). `CAS-TEST-TOOL` is the store's
   test tool, to create a store and to hash; `WORK` is a directory for everything the suite
   writes.
-- `WORKSPACE` holds the revision under test; the harness only reads it, and adds its fixture
+- `WORKSPACE` holds the revision under test, [a clean
+  worktree](#the-suites-of-the-test-product); the harness only reads it, and adds its fixture
   projects to copies of it. A fixture project is a directory of
   [`tests/acceptance/fixtures/`](../tests/acceptance/fixtures/README.md), whose build file and
   test file are kept under other names, since a file named `build.sexp` marks a project
@@ -66,9 +74,18 @@ cases of [criterion 9](#where-each-criterion-is-shown) name.
 | processes | **The harness starts every request under a reaper**: a process of its own that has made itself the child subreaper (`prctl`, `PR_SET_CHILD_SUBREAPER`) before it starts the command, or the tracer of the command. A process that the command started, directly or not, and whose parent has ended is then a child of the reaper, whatever session or group it made. The listing is the descendants of the reaper in `/proc`, by their parent numbers. | When the process of the command has ended, the reaper has no descendant that lives but the tracer. A terminated process that its parent has not collected is gone. |
 | namespaces | A namespace lasts while a process is in it or a mount holds it. The first is the listing of processes. For the second, and for a process that would have joined one: the identities of the user, process, IPC and mount namespaces that the live snapshot recorded, from the supervision record and from `/proc/PID/ns` of each process of the run, are looked for in `/proc/PID/ns` of every process that the harness can read; and the `nsfs` lines of `/proc/self/mountinfo` are compared with those before the request. | No process is in a namespace of the run, and no `nsfs` mount was added. |
 | mounts | The lines of `/proc/self/mountinfo` whose mount point or whose root lies under the directory of the suite, before and after. | The same lines. |
-| files | An exact listing, by `find`, of every directory that the request names and that is the test product's: `--work`, `--passes` with its parent, `--out`, and the directory of the case that holds them. | `--work` holds `requests` and `package`, the second empty, and no `run`. `--passes` holds `format`, `tmp`, empty, and under `entries` exactly one entry for each key that a line `pass` of the suite printed for this index; its parent holds no `NAME.init.N`. `--out` holds exactly the files that the [layout](cli.md#the-output-directory) gives the runs of the request. The directory of the case holds no name that the case did not make. |
-| files elsewhere | In a traced request: every call of the command, of the holder and of the supervisor that creates a name and succeeds (`openat` with `O_CREAT`; `openat2` whose flags create, truncate or open to write, or are not given by the trace; `mkdir`, `mkdirat`, `symlink`, `symlinkat`, `link`, `linkat`, `mknodat`, `rename`, `renameat2`), with its path as the tracer resolves it. | Each of these paths lies under `--work`, `--passes`, its parent or `--out`, or under `--store`, where the store's library publishes the files of a pass. |
+| files | An exact listing, by `find`, of every directory that the configuration of the request names and that is the test product's: `work`, `passes` with its parent, and the directory of the case that holds them. | `WORK` holds `requests`, `package`, the second empty, `out`, `trace` when a program wrote one, and no `run`. **When the index was there before the request, or a run of the request was of a scenario `:with-workspace`**: `PASSES` holds `format`, `tmp`, empty, and under `entries` exactly one entry for each key that a line `pass` of the suite printed for this index, a line whose key is the word `by-name` giving none; its parent holds no `NAME.init.N`. **Otherwise**, after a request whose every run is by name on a `PASSES` at which nothing was: nothing is at `PASSES`, and its parent holds what it held. `WORK/out` holds exactly the files that the [layout](cli.md#the-output-directory) gives the runs of the request. The directory of the case holds no name that the case did not make. |
+| files elsewhere | In a traced request: every call of the command, of the holder and of the supervisor that creates a name and succeeds (`openat` with `O_CREAT`; `openat2` whose flags create, truncate or open to write, or are not given by the trace; `mkdir`, `mkdirat`, `symlink`, `symlinkat`, `link`, `linkat`, `mknodat`, `rename`, `renameat2`), with its path as the tracer resolves it. | Each of these paths lies under `WORK`, under `PASSES` or its parent, or under the store, where the store's library publishes the files of a pass and of a copy. |
 
+- **The output of a request lasts until the next request on its work directory**: a case that
+  compares the outputs of two requests reads copies of them. The frame makes one of `WORK/out`
+  and one of `WORK/trace` after each request, beside its other evidence.
+- **A case that asks without a label is given a workspace whose test files it chose**: the
+  default frame adds the known-bad corpus, whose scenarios fail on purpose, to every copy of
+  `WORKSPACE`; a request without a label on such a copy asks for them and fails. The rows of
+  [`reuse`](../../test-testkit/docs/checks.md#acceptance) that ask without a label use a
+  fixture workspace without the corpus, in which every scenario asked with the workspace
+  passes.
 - **How the listing reads the host**, so that it says what it claims:
   - **A process whose first thread has ended while others run is alive**: the system shows it
     in the state of a terminated process, and it is not one.
@@ -147,10 +164,16 @@ scenario's word, held by the order and the arguments of its operations in the re
 ### What a command sees
 
 - **The paths of a request are probed from inside**, in the case `host-paths`: the list that
-  the probe of the corpus is given holds, beside the hidden paths of the configuration,
-  `--workspace`, `--store`, `--index`, `--passes`, `--scratch`, `--out`, the directory of
-  `--trace` and the directory of the toolchains, each as a directory that must be seen empty
-  while the host has a file in it, and `WORK/requests` and `WORK/run/in` as absent. The check
+  the probe of the corpus is given holds, beside the hidden paths of the configuration, the
+  workspace, the directories of the lines `store`, `index`, `passes` and `scratch`, and the
+  directory of the toolchains, each as a directory that must be seen empty while the host has a
+  file in it; `WORK/requests`, `WORK/out` and `WORK/run/in` as absent, since a work directory
+  [shows the way to the environment and no more](../../test-backend-process/docs/process.md#hidden-paths);
+  and **what
+  a configuration must hide of itself**, the configuration, the two files of `build-config`
+  and `package-config` and the directories of the two executables, each found empty from
+  inside, by the lines that [the command asks
+  for](cli.md#a-configuration-hides-its-own-files). The check
   of the list file stays. This is error 10 (a backend that hides by name).
 - **What an environment holds is printed by its commands**, in `fresh-environments`: the
   harness compares, for each `run` of the report, the bytes of that command in
@@ -183,7 +206,7 @@ failing).
 
 For each criterion of the milestone M0007: the case of this suite and what the harness
 observes by itself, then the cases of the lower suites that show the same thing at their
-level, which [the gate](gate.md) runs. A lower case is named where the
+level, which a build of the product and [the suites](#the-suites-of-the-test-product) run. A lower case is named where the
 command level need not repeat it, and says why.
 
 | # | Case, and what the harness observes | Lower suites | Not shown from outside |
@@ -240,52 +263,47 @@ event of the report.
 
 ## The suites of the test product
 
-**[The gate](gate.md) judges a landing**: that document has its steps, their order and what the host
-must have. This section has what its seventh step starts: the suites of
-[`test-testkit:checks`](../../test-testkit/docs/checks.md), each once, on the executables that its
-sixth step restored. The unit suites of the product ran in that build.
+**Until the test product is judged by scenarios, the suites of
+[`test-testkit:checks`](../../test-testkit/docs/checks.md) are commands, each started by
+whoever changes the test product** (HOMELAB-ADR-0011; the milestone that moves their cases to
+scenarios removes this section). Nothing starts them for a person, nothing orders them, and
+[`hlab-test`](cli.md) does not run them: a revision that changes the test product is good
+when they pass and `hlab-test` does.
 
-- The first is `checks acceptance`, with the arguments [above](#the-acceptance-suite). Its
-  `WORKSPACE` is the clean extraction of the revision, and its `HLAB-BUILD` the engine that the gate
-  built from it. It has no injection matrix: those are the other suites. It takes about twenty
-  minutes.
-- The others follow in the order of the table below. None is skipped: a suite that cannot run
-  fails the gate.
+- They run on what `hlab-build build --product test` restores into its `--out`, `OUT` below,
+  with the installed engine of [the host](host.md): the unit suites of the product run in that
+  build.
+- **`WORKSPACE` and `SOURCES` are a clean worktree of the revision under test**, as `git
+  worktree add` gives it, **never a checkout whose root holds what its version control
+  ignores**: `acceptance` copies `WORKSPACE` whole for each case, and would copy that with it.
+- The first is `checks acceptance`, with the arguments [above](#the-acceptance-suite). It has
+  no injection matrix: those are the other suites. It takes about twenty minutes.
+- None is skipped: a suite that cannot run fails.
 
-<a id="what-comes-before-the-scenarios"></a>**What comes before the scenarios.** The runner
-of the gate's eighth step is built from the workspace that the scenarios judge, and it evaluates
-each test with the language of that workspace. A scenario is therefore no judge of what its runner
-is made of: a mistake there can make every assertion pass. Two things are judged from outside
-the scenarios, and before them:
+<a id="what-comes-before-the-scenarios"></a>**What no scenario judges.** The runner of a
+request is built from the workspace that the scenarios judge, and it evaluates each test with
+the language of that workspace. A scenario is therefore no judge of what its runner is made
+of: a mistake there can make every assertion pass. Two things are judged from outside the
+scenarios:
 
-| What the runner is made of | Judged by | Where in the gate |
-|---|---|---|
-| the language, `foundation/sexp-lang` | its fourteen native test targets, every target of its build file that is a test | step 3, a build of the product `sexp-lang` on a store that is new, so that each runs |
-| the test product | its unit suites, the acceptance suite and the external suites | steps 6 and 7 |
+| What the runner is made of | Judged by |
+|---|---|
+| the language, `foundation/sexp-lang` | its fourteen native test targets, every target of its build file that is a test, which stay native (HOMELAB-ADR-0011) |
+| the test product | its unit suites and the suites of this section |
 
-- A failure of either stops the gate before step 8: the scenarios are not asked of a
-  runner that is known to be wrong.
 - **A scenario that passes says nothing of the language**, and one of
   `foundation/sexp-lang` is the bar for [the host of its tests
   alone](../../../foundation/sexp-lang/docs/scenarios.md#the-bar).
-- **One build that fails hides every verdict of step 8**: the test command plans a request
+- **One build that fails hides every verdict of a request**: the test command plans a request
   whole before any run starts (TEST-ADR-0002), so a target that a scenario names and that
-  does not build ends the request without a line for any label. It is meant: the gate is
-  red, and the engine's diagnostic names the target. The scenarios are asked again once it
+  does not build ends the request without a line of a run and without the line `planned`;
+  the lines `by-name` and those of the two programs may have been written. It is meant: the
+  request fails, and the engine's diagnostic names the target. The scenarios are asked again once it
   builds.
 
-**One check of another product is run by the gate itself, outside the engine and outside
-the test command**: the store's [ownership
-program](../../../foundation/content-addressed-store/docs/scenarios.md#the-one-native-case-ownership),
-which the engine builds with the store's product and which the gate starts in an empty
-directory with `PATH` and `LC_ALL=C` alone. It needs `unshare`, `newuidmap` and
-`newgidmap` of the host, which neither the `PATH` of a build action nor an environment
-has. It is no scenario for that reason alone, and becomes one when an environment can
-give a command a second owner: later, outside the milestone M0007.
-
-**A green gate shows the fault matrices of the product**: that nothing is left behind a run
-and that a kill at any point is survived (criteria 9 and 10 of the milestone M0007) rest on
-these suites, and nothing else runs them again when the code changes.
+**The suites show the fault matrices of the product**: that nothing is left behind a run and
+that a kill at any point is survived (criteria 9 and 10 of the milestone M0007) rest on these
+suites, and nothing else runs them again when the code changes.
 
 | Suite, under `system/` | Arguments | Shows |
 |---|---|---|
@@ -297,39 +315,45 @@ these suites, and nothing else runs them again when the code changes.
 | `test-testkit:checks`, `vectors` | `CAS-TEST-TOOL SOURCES WORK` | that the committed vectors of the product are what the encoders write |
 | `test-testkit:checks`, `formats` | `CAS-TEST-TOOL SOURCES WORK` | the readers and the writers of the testkit, held to those vectors |
 | `test-testkit:checks`, `tracer` | `TRACER WORK` | the tracer, by its command line |
-| `test-testkit:checks`, `labels` | `WORKSPACE GATE ON-DEMAND WORK` | that every scenario of the workspace is asked for by the gate, or is listed as asked for by hand |
 
-- `CAS-TEST-TOOL` is the restored test tool of the store, and
+- `CAS-TEST-TOOL` is the restored test tool of the store,
+  `content-addressed-store-testkit:tool`, and
   [`DRIVER`](../../test-testkit/docs/checks.md#supervision) is
   `OUT/test-engine/supervision/test`.
 - `TRACER` and `checks` are the restored `test-testkit:tracer` and `test-testkit:checks`, and
   [`RUNNER-TEST`](../../test-testkit/docs/checks.md#runner) is `OUT/test-runner/runner/test`.
 - [`PROBE`](../../test-testkit/docs/checks.md#passes) is the restored `test-engine:passes-probe`,
-  and `TABLES` is `system/test-testkit/tables` of the clean workspace.
+  and `TABLES` is `system/test-testkit/tables` of the clean worktree.
 - [`ISOLATION-TEST` and `RELOCATABLE-PROBE`](../../test-testkit/docs/checks.md#isolation) are
   `OUT/test-backend-process/isolation/test` and the directory
   `OUT/test-backend-process/relocatable-probe`; `TOOLCHAINS`, `WORKSPACE` and `STORE` are the
-  root of the pinned toolchains and the workspace and the store that those were built from and
+  root of the toolchains, the clean worktree, and the store that the executables were built
   in.
-- `PROJECTS-TEST`, `REQUEST-TEST` and `PLAN-TEST` are the executables that the gate's step 6 restored
+- `PROJECTS-TEST`, `REQUEST-TEST` and `PLAN-TEST` are the executables that the build restored
   for the targets `test-engine:projects`, `test-engine:request` and `test-engine:plan`, whose rule
   [exports the test executable](../../build-engine/docs/rules.md#ocaml-archives-links-and-tests) under
   the name `test`: `OUT/test-engine/TARGET/test`.
-- `SOURCES` is `system/test-engine` of the clean workspace for `small`, and `system`
+- `SOURCES` is `system/test-engine` of the clean worktree for `small`, and `system`
   for `vectors` and `formats`.
 - `WORK` is, for each suite, a path of its own at which nothing exists: the suite creates it.
-  All lie under the work directory of the gate, and every path is absolute.
-- A suite passes when it exits with status 0; the gate keeps the output of all of them in
-  `WORK/checks.log`.
+  Every path is absolute.
+- A suite passes when it exits with status 0.
+- **The suite `isolation` compares the whole mount table of the host**: when a service of the
+  host changes it during the suite, `systemd-tmpfiles-clean` for one, two of its cases fail,
+  and the suite is run again.
 
 **Each suite of the testkit is a subcommand of
-[`checks`](../../test-testkit/docs/checks.md), which builds nothing**: the gate's step 6 restores
-`test-testkit:tracer`, `test-testkit:checks` and the test executables that they drive, and
-its step 7 starts each subcommand once. They replaced the shell suites of the product, whose
-[removals](../../test-testkit/docs/checks.md#removals) have each the table of their
-verifier. None is left in shell.
+[`checks`](../../test-testkit/docs/checks.md), which builds nothing.** They replaced the shell
+suites of the product, whose [removals](../../test-testkit/docs/checks.md#removals) have each
+the table of their verifier. None is left in shell.
 
 - They need no `strace` and no Perl of the host: the
   [tracer](../../test-testkit/docs/tracer.md) is the project's own.
   [`test-testkit`](../../test-testkit/README.md#how-it-is-built-and-run) says what they need, and
-  [the gate](gate.md#what-the-host-must-have) what the whole of it does.
+  [the host document](host.md#what-the-host-must-have) what the whole of it does.
+- **One check of another product is no scenario and is started by nothing**: the store's
+  [ownership
+  program](../../../foundation/content-addressed-store/docs/scenarios.md#the-one-native-case-ownership),
+  which needs `unshare`, `newuidmap` and `newgidmap` of the host, which neither the `PATH` of
+  a build action nor an environment has. Whoever changes what it checks starts it by hand, as
+  the store's document says, until an environment can give a command a second owner.

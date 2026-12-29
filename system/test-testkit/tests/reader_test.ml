@@ -221,6 +221,15 @@ let onward_and_openat2_refusals =
    "the form in another position", at 3 [root; {|enter 0 1 openat2 3<> 0/0/0 - 24|}];
    "the form in another call", at 3 [root; {|enter 0 1 openat 3<> "f" 0/0/0 0|}]]
 
+let request_output () =
+  let read status bytes = Format_command.request ~status bytes in
+  let run = "pass a:b t by-name\n" in
+  (match read 0 ("by-name a:c\nunended\nplanned 1\n" ^ run) with
+   | Ok { programs = ["by-name a:c"]; unended = "unended"; planned = Some 1; runs = [Run _] } -> ()
+   | _ -> failwith "a request after a line without its end");
+  List.iter (fun bytes -> assert (Result.is_error (read 0 bytes)))
+    [""; "\nplanned 0\n"; "\nplanned 2\n" ^ run; "\nplanned 1\nfailure a:b t by-name\n"]
+
 let () =
   let cases =
 
@@ -228,7 +237,8 @@ let () =
      "an interrupted call has one occurrence", restarted_call;
      "rule syntax and actions", rule_forms; "rules of N+", onward_rules;
      "rule and unused lines of N+", onward_lines;
-     "the third argument of openat2", openat2_argument]
+     "the third argument of openat2", openat2_argument;
+     "status 0 is of a request whose every run passed", request_output]
     @ document_refusals @ onward_and_openat2_refusals
   in
   let failed =

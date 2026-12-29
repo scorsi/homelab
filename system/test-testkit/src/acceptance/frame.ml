@@ -157,9 +157,10 @@ type case = {
   directory : string;
   evidence : string;
   project : string;
-  valid_configuration : string;
+  valid_settings : string;
   ledger : ledger;
   workspace : string;
+  settings : string;
   configuration : string;
   build_config : string;
   package_config : string;
@@ -170,13 +171,11 @@ type case = {
   scratch : string;
   passes : string;
   work : string;
-  out : string option;
   replaced : (string * string) list;
   omitted : string list;
   traced : bool;
   ignored : int list;
   closed_output : bool;
-  unannounced : (string * string) list;
 }
 
 type finished = {
@@ -281,32 +280,51 @@ let setup inputs directory =
     [ "eval-time-limit-ms 60000"; "eval-memory-limit-bytes 1073741824"; "eval-depth-limit 10000";
       "language-library foundation/sexp-lang" ] in
   let toolchains = Unix.realpath inputs.toolchains in
-  write (directory / "build-config")
+  let config = directory / "config" in
+  Unix.mkdir config 0o700;
+  write (config / "build-config")
     (text (("build-engine-config 3" :: limits)
            @ List.map (fun name -> Printf.sprintf "toolchain-root %s %s" name toolchains)
                ["c"; "ocaml"; "rust"]
            @ ["environment PATH " ^ (directory / "build-path"); "environment LC_ALL C"]));
-  write (directory / "package-config") (text ("package-manager-config 1" :: limits));
-  let valid_configuration =
-    text (("test-config 1" :: limits)
+  write (config / "package-config") (text ("package-manager-config 1" :: limits));
+  let valid_settings =
+    text (("test-config 2" :: limits)
           @ ["capability unprivileged-namespaces present"; "hidden-path " ^ toolchains]) in
-  write (directory / "test-config") valid_configuration;
+  write (config / "settings") valid_settings;
   let c =
-    { inputs; directory; evidence; project; valid_configuration; ledger = Hashtbl.create 4;
-      workspace; configuration = directory / "test-config";
-      build_config = directory / "build-config"; package_config = directory / "package-config";
+    { inputs; directory; evidence; project; valid_settings; ledger = Hashtbl.create 4;
+      workspace; settings = config / "settings"; configuration = config / "test-config";
+      build_config = config / "build-config"; package_config = config / "package-config";
       builder = inputs.hlab_build; packager = inputs.hlab_package; store = directory / "store";
       index = directory / "index"; scratch = directory / "scratch"; passes = directory / "passes";
-      work; out = None; replaced = []; omitted = []; traced = false; ignored = [];
-      closed_output = false; unannounced = [] } in
+      work; replaced = []; omitted = []; traced = false; ignored = [];
+      closed_output = false } in
   ignore (succeed c "store-create" ~program:inputs.cas_test_tool ~stdin:"/dev/null"
             ["create"; c.store; "1"; "b3"; "none"]);
   c
 
 let show_toolchains c =
-  write c.configuration
+  write c.settings
     (text (List.filter (fun line -> not (String.starts_with ~prefix:"hidden-path " line))
-             (lines c.valid_configuration)))
+             (lines c.valid_settings)))
+
+(* The nine lines, and those that hide the files of the configuration and the two programs. *)
+let configuration_text (c : case) =
+  let nine =
+    [ "hlab-build", c.builder; "build-config", c.build_config; "hlab-package", c.packager;
+      "package-config", c.package_config; "store", c.store; "index", c.index; "passes", c.passes;
+      "scratch", c.scratch; "work", c.work ] in
+  let named = [c.configuration; c.build_config; c.package_config; c.builder; c.packager] in
+  read c.settings
+  ^ text
+      (List.filter_map (fun (keyword, value) ->
+         if List.mem keyword c.omitted then None
+         else
+           Some (keyword ^ " " ^ Option.value ~default:value (List.assoc_opt keyword c.replaced)))
+         nine
+       @ List.map (( ^ ) "hidden-path ")
+           (List.sort_uniq String.compare (List.map Filename.dirname named)))
 
 let build c tag targets =
   let out = c.directory / (tag ^ ".build") in
@@ -340,22 +358,26 @@ type result = {
   arguments : string list;
   output : string;
   trace : string;
+  planned : int option;
   runs : Format_command.output list;
   events : Reader.event list;
   elapsed_ms : int;
 }
 
-(* Where a path leads, whether its last components exist or not. *)
+(* Where a path leads, whether its last components exist or not; for a link that leads nowhere, where
+   something would be made through it. *)
 let rec resolve path =
   match Unix.realpath path with
   | resolved -> resolved
   | exception Unix.Unix_error ((ENOENT | ENOTDIR), _, _) ->
       let name = Filename.basename path in
-      if exists path then failwith (path ^ ": a link that leads nowhere");
       if name = ".." || name = "." then failwith (path ^ ": not resolved");
-      resolve (Filename.dirname path) / name
+      if exists path then
+        let target = Unix.readlink path in
+        resolve (if Filename.is_relative target then Filename.dirname path / target else target)
+      else resolve (Filename.dirname path) / name
 
-let writable = ["work"; "passes"; "out"; "store"; "index"; "scratch"; "trace"]
+let writable = ["work"; "passes"; "store"; "index"; "scratch"]
 
 (* The value of an option of a command line that may be wrong. *)
 let rec value option = function
@@ -364,43 +386,47 @@ let rec value option = function
   | _ :: rest -> value option rest
   | [] -> None
 
-(* Every value: an option may be given twice. *)
-let rec check_writable c = function
-  | word :: value :: rest
-    when List.exists (fun option -> word = "--" ^ option) writable
-         && not (String.starts_with ~prefix:"--" value) ->
-      let path = if Filename.is_relative value then c.directory / value else value in
-      if not (below (resolve path) c.directory) then
-        failed ~evidence:c.directory
-          ~expected:(Printf.sprintf "a value of %s below the case's directory" word) value;
-      check_writable c rest
-  | _ :: rest -> check_writable c rest
-  | [] -> ()
+(* Where each line that names a directory of the request leads, in the configuration that a command
+   line names, which may be wrong. Every one is below the directory of the case. *)
+let directories c arguments =
+  let bytes =
+    match value "config" arguments with
+    | Some path when not (Filename.is_relative path) && exists path
+                     && (Unix.lstat path).st_kind = S_REG -> read path
+    | _ -> "" in
+  List.filter_map (fun line ->
+    match Format_text.cut ' ' line with
+    | Some (keyword, path) when List.mem keyword writable && not (Filename.is_relative path) ->
+        let resolved = resolve path in
+        if not (below resolved c.directory) then
+          failed ~evidence:c.directory
+            ~expected:(Printf.sprintf "a line %s below the case's directory" keyword) path;
+        Some (keyword, resolved)
+    | _ -> None)
+    (String.split_on_char '\n' bytes)
 
-(* The directories that a command line names, resolved, "" for one that it does not; the names that
-   the request may add to the case's directory. *)
+(* The directories of a request, resolved, "" for one that no line names; the names that the
+   request may add to the case's directory. *)
 type places = {
   work_ : string;
   passes_ : string;
   parent : string;
   out_ : string;
+  store_ : string;
   made : string list;
 }
 
 let places_of c arguments =
-  let path option =
-    match value option arguments with
-    | Some value when not (Filename.is_relative value) -> resolve value
-    | _ -> ""
-  in
-  let passes_ = path "passes" and out_ = path "out" in
+  let named = directories c arguments in
+  let path keyword = Option.value ~default:"" (List.assoc_opt keyword named) in
+  let passes_ = path "passes" and work_ = path "work" in
   let made =
     List.filter_map (fun path ->
-      if path <> "" && Filename.dirname path = c.directory then Some (Filename.basename path)
-      else None)
-      [passes_; out_; path "index"; path "scratch"]
+      if Filename.dirname path = c.directory then Some (Filename.basename path) else None)
+      [passes_; path "index"; path "scratch"]
   in
-  { work_ = path "work"; passes_; out_; made;
+  { work_; passes_; made; store_ = path "store";
+    out_ = (if work_ = "" then "" else work_ / "out");
     parent = (if passes_ = "" then "" else Filename.dirname passes_) }
 
 type state = {
@@ -410,6 +436,7 @@ type state = {
   work_files : string list;
   pass_files : string list;
   out_files : string list;
+  out_made : (int * float) option;  (* which directory it is, and when its last entry was made *)
 }
 
 let state c places =
@@ -420,15 +447,19 @@ let state c places =
     parent_names = names places.parent;
     work_files = listing places.work_;
     pass_files = listing places.passes_;
-    out_files = listing places.out_ }
+    out_files = listing places.out_;
+    out_made =
+      (if places.out_ <> "" && exists places.out_ then
+         let found = Unix.lstat places.out_ in Some (found.st_ino, found.st_ctime)
+       else None) }
 
 let write_state path state =
   let part title lines = text (("== " ^ title) :: lines) in
   write path
     (part "mounts" (List.map (fun (mount : Host_mounts.t) -> mount.line) state.mounts)
-     ^ part "case" state.case_names ^ part "parent of --passes" state.parent_names
-     ^ part "--work" state.work_files ^ part "--passes" state.pass_files
-     ^ part "--out" state.out_files)
+     ^ part "case" state.case_names ^ part "parent of passes" state.parent_names
+     ^ part "work" state.work_files ^ part "passes" state.pass_files
+     ^ part "out" state.out_files)
 
 let verb_word : Format_command.verb -> string = function
   | Hit -> "hit"
@@ -437,10 +468,10 @@ let verb_word : Format_command.verb -> string = function
   | Infrastructure_error -> "infrastructure-error"
   | Timeout -> "timeout"
 
-(* The lines of the runs that were asked. Those of the two programs come before the first. *)
+(* The N of the line `planned N`, and the lines of the runs, which are all that follows it. *)
 let runs_of arguments finished =
   let evidence = finished.out_file in
-  let asked label = List.mem label arguments in
+  let labels = List.filter Format_text.is_label arguments in
   let node text =
     match String.split_on_char ',' text with
     | ["node"; size; digest] ->
@@ -457,18 +488,28 @@ let runs_of arguments finished =
     | ["candidate"; reference] -> node reference
     | _ -> false
   in
-  let rec keep started = function
-    | [] -> []
-    | (Format_command.Run { label; _ } | Unavailable { label; _ } as run) :: rest
-      when asked label -> run :: keep true rest
-    | (Format_command.Run { verb = Hit; _ }) :: rest when not started -> keep false rest
-    | Other line :: rest when not started && of_a_program line -> keep false rest
-    | _ -> failed ~evidence ~expected:"the lines of the two programs, then those of the runs asked"
-             (if started then "another line after a run" else "a line of neither form")
+  let by_name line =
+    match String.split_on_char ' ' line with
+    | ["by-name"; label] -> labels = [] && Format_text.is_label label
+    | _ -> false
   in
-  match Format_command.output finished.out with
-  | Ok output -> keep false output
-  | Error reason -> failed ~evidence ~expected:"whole lines" reason
+  let asked = function
+    | Format_command.Run { label; _ } | Unavailable { label; _ } ->
+        labels = [] || List.mem label labels
+    | Other _ -> false
+  in
+  let hit line = match Format_command.output (line ^ "\n") with
+    | Ok [Run { verb = Hit; _ }] -> true
+    | _ -> false
+  in
+  match Format_command.request ~status:finished.status finished.out with
+  | Error reason -> failed ~evidence ~expected:"the standard output of a request" reason
+  | Ok { programs; planned; runs; unended = _ } ->
+      if not (List.for_all (fun line -> hit line || of_a_program line || by_name line) programs)
+      then failed ~evidence ~expected:"the lines of the two programs before planned" "another line";
+      if not (List.for_all asked runs) then
+        failed ~evidence ~expected:"the lines of the runs asked after planned" "another line";
+      planned, runs
 
 (* The environments that a run has streams for: those that its report starts, and those that the
    scenario declares and does not start in this test. *)
@@ -509,32 +550,40 @@ let check_files c tag ~killed ~status arguments runs places before after ~eviden
   let own line = List.exists (fun name -> String.ends_with ~suffix:(" " ^ name) line) places.made in
   let others = List.filter (fun line -> not (own line)) in
   exactly "the case's directory" (others before.case_names) (others after.case_names);
-  exactly "the parent of --passes" (others before.parent_names) (others after.parent_names);
-  if status <> 0 && (after.out_files = [] || before.out_files <> []) then begin
-    (* Refused before --out was made: nothing at all has changed. *)
-    exactly "--work, untouched" before.work_files after.work_files;
-    exactly "--passes, untouched" before.pass_files after.pass_files;
-    exactly "--out, untouched" before.out_files after.out_files
+  exactly "the parent of passes" (others before.parent_names) (others after.parent_names);
+  if status <> 0 && after.out_made = before.out_made then begin
+    (* Refused before anything was removed: nothing at all has changed. *)
+    exactly "work, untouched" before.work_files after.work_files;
+    exactly "passes, untouched" before.pass_files after.pass_files;
+    exactly "the output, untouched" before.out_files after.out_files;
+    false
   end else begin
+    let asked = List.filter Format_text.is_label arguments in
+    let labels =
+      if asked <> [] then asked
+      else
+        List.filter_map (function
+          | Format_command.Run { label; _ } | Unavailable { label; _ } -> Some label
+          | Other _ -> None) runs in
     let expected_reports =
-      List.concat_map (fun argument ->
-        match String.split_on_char ':' argument with
-        | [project; scenario] when Format_text.is_label argument ->
-            [project; project ^ "." ^ scenario]
+      List.concat_map (fun label ->
+        match String.split_on_char ':' label with
+        | [project; scenario] -> [project; project ^ "." ^ scenario]
         | _ -> [])
-        arguments in
+        labels in
     List.iter (fun line ->
       let path = List.nth (String.split_on_char ' ' line) 2 in
       let expected =
-        List.mem path ["."; "requests"; "package"]
+        List.mem path ["."; "requests"; "package"; "out"]
+        || below path "out" || path = "trace" && String.starts_with ~prefix:"f " line
         || below path "requests" && List.mem line before.work_files
         || List.exists (fun name -> path = "requests" / (name ^ ".report")) expected_reports
         || killed && (path = "run" || below path "run")
       in
       if not expected then
-        failed ~evidence ~expected:"in --work: requests, their reports and an empty package" line)
+        failed ~evidence
+          ~expected:"in work: requests, their reports, an empty package, out and trace" line)
       after.work_files;
-    let unannounced = if c.closed_output then c.unannounced else [] in
     let passed = List.filter_map (function
       | Format_command.Run { verb = Pass; key; _ } when key <> "by-name" -> Some key
       | _ -> None) runs in
@@ -548,15 +597,6 @@ let check_files c tag ~killed ~status arguments runs places before after ~eviden
         else Option.value ~default:[] (Hashtbl.find_opt c.ledger places.passes_) in
       let keys = List.sort_uniq String.compare (known @ passed) in
       let entry key = "f 600 entries" / String.sub key 0 2 / key in
-      let lost =
-        List.filter_map (fun line ->
-          match Format_pass_entry.place (List.nth (String.split_on_char ' ' line) 2) with
-          | Entry key when not (List.mem key keys) -> Some key
-          | _ -> None)
-          after.pass_files in
-      let keys =
-        if List.length lost = List.length unannounced then List.sort String.compare (lost @ keys)
-        else keys in
       exactly "the index of passes"
         (["d 700 ."; "d 700 entries"; "d 700 tmp"; "f 600 format"]
          @ List.concat_map (fun key -> ["d 700 entries" / String.sub key 0 2; entry key]) keys)
@@ -579,17 +619,17 @@ let check_files c tag ~killed ~status arguments runs places before after ~eviden
       List.map (( ^ ) "d 700 ") directories
       @ List.map (fun name -> "f 644 " ^ (directory / name)) files
     in
-    exactly "--out"
+    exactly "the output"
       ("d 700 ."
        :: List.concat_map run_files
-            (List.map (fun (label, test) -> (label, test, true, true)) unannounced
-             @ List.filter_map (function
+            (List.filter_map (function
                  | Format_command.Run { verb; label; test; _ } ->
                      Some (label, test, true, List.mem verb [Hit; Pass; Failure])
                  | Unavailable { label; test; _ } -> Some (label, test, false, false)
                  | Other _ -> None)
                  runs))
-      after.out_files
+      after.out_files;
+    true
   end
 
 (* The trace of a request. *)
@@ -679,12 +719,9 @@ let may_write (call : Reader.call) =
   | None -> true
 
 (* "files elsewhere": what the command, the holder and the supervisor create. *)
-let check_creations c events arguments places ~evidence =
-  let store = match value "store" arguments with
-    | Some path when not (Filename.is_relative path) -> resolve path
-    | _ -> "" in
-  let allowed =
-    List.filter (( <> ) "") [places.work_; places.passes_; places.parent; places.out_] in
+let check_creations c events places ~evidence =
+  let store = places.store_ in
+  let allowed = List.filter (( <> ) "") [places.work_; places.passes_; places.parent] in
   (* The store's library publishes the files of a pass in the process of the command: a new file
      of its temporary directory, the shard, and the object by a link. *)
   let published (call : Reader.call) path =
@@ -724,7 +761,7 @@ let check_creations c events arguments places ~evidence =
         if program_of events child = None then check (level + 1) directory child)
         (created events place)
   in
-  check 0 c.directory "0"
+  check 0 c.workspace "0"
 
 (* A live request. *)
 
@@ -762,7 +799,7 @@ let start_command c tag arguments ~killed f =
       let began = Host_clock.now () in
       let limit_ = Host_clock.after began patience_ms in
       Host_reaper.run
-        { program; arguments; environment = []; directory = c.directory; stdin; stdout; stderr;
+        { program; arguments; environment = []; directory = c.workspace; stdin; stdout; stderr;
           ignored = c.ignored } ~grace_ms (fun reaper ->
         let command_ =
           if not c.traced then Host_reaper.started reaper
@@ -799,7 +836,6 @@ let start_command c tag arguments ~killed f =
    elapsed_ms, given)
 
 let perform c tag arguments ~killed f =
-  check_writable c arguments;
   let places = places_of c arguments in
   let before = state c places in
   write_state (c.evidence / (tag ^ ".before")) before;
@@ -808,33 +844,29 @@ let perform c tag arguments ~killed f =
   let after = state c places in
   let evidence = c.evidence / (tag ^ ".after") in
   write_state evidence after;
-  let runs = runs_of arguments finished in
-  check_files c tag ~killed ~status:finished.status arguments runs places before after ~evidence;
+  let planned, runs = runs_of arguments finished in
+  let taken =
+    check_files c tag ~killed ~status:finished.status arguments runs places before after
+      ~evidence in
   if c.traced then
-    check_creations c events arguments places ~evidence:(c.evidence / (tag ^ ".syscalls"));
-  let text option = Option.value ~default:"" (value option arguments) in
-  ({ finished; arguments; output = text "out"; trace = text "trace"; runs; events; elapsed_ms },
-   given)
-
-let revision = "acceptance"
-
-let command_line (c : case) tag labels =
-  let options =
-    [ "config", c.configuration; "workspace", c.workspace; "revision", revision;
-      "hlab-build", c.builder; "build-config", c.build_config; "hlab-package", c.packager;
-      "package-config", c.package_config; "store", c.store; "index", c.index; "passes", c.passes;
-      "scratch", c.scratch; "trace", c.directory / "traces" / tag; "work", c.work;
-      "out", Option.value ~default:(c.directory / (tag ^ ".output")) c.out ] in
-  "run"
-  :: List.concat_map (fun (option, value) ->
-       if List.mem option c.omitted then []
-       else ["--" ^ option; Option.value ~default:value (List.assoc_opt option c.replaced)])
-       options
-  @ labels
+    check_creations c events places ~evidence:(c.evidence / (tag ^ ".syscalls"));
+  (* The next request on this work directory removes both: what a case reads is a copy. *)
+  let output = c.evidence / (tag ^ ".output") and trace = c.evidence / (tag ^ ".trace") in
+  if taken then begin
+    Host_workspace.copy ~source:places.out_ ~destination:output;
+    let source = places.work_ / "trace" in
+    if exists source then write trace (read source)
+  end;
+  ({ finished; arguments; output; trace; planned; runs; events; elapsed_ms }, given)
 
 let raw c tag arguments = fst (perform c tag arguments ~killed:false (fun _ -> ()))
-let request c tag labels = raw c tag (command_line c tag labels)
-let during c tag labels ~killed f = perform c tag (command_line c tag labels) ~killed f
+
+let command_line (c : case) labels =
+  write c.configuration (configuration_text c);
+  "run" :: "--config" :: c.configuration :: labels
+
+let request c tag labels = raw c tag (command_line c labels)
+let during c tag labels ~killed f = perform c tag (command_line c labels) ~killed f
 
 (* What a result must be. *)
 
@@ -930,16 +962,16 @@ let refused c r diagnostic =
   expect_status r 2;
   diagnostics r ["error " ^ diagnostic];
   no_output r;
-  (* [request] compared an --out that was there with what it was. *)
-  if r.output = c.directory / (r.finished.tag ^ ".output") then absent r.output;
-  if r.trace <> "" && not (Filename.is_relative r.trace) then absent r.trace;
+  (* [request] compared an output that was there with what it was. *)
+  absent r.output;
+  absent r.trace;
   nothing_left c
 
 let nothing_planned c r =
   runs r [];
   nothing_left c;
   absent c.passes;
-  same_lines "--out" ~expected:[] (Suite.entries r.output) ~evidence:r.output
+  same_lines "the output" ~expected:[] (Suite.entries r.output) ~evidence:r.output
 
 let no_actions r =
   if exists r.trace then
@@ -964,8 +996,9 @@ let step_name = function
 let steps c r expected =
   let evidence = c.evidence / (r.finished.tag ^ ".syscalls") in
   if r.events = [] then invalid_arg "Frame.steps: the request was not traced";
-  let forbidden = List.map resolve [c.index; c.scratch; r.trace] in
-  let run = resolve c.work / "run" in
+  let work = resolve c.work in
+  let forbidden = [resolve c.index; resolve c.scratch; work / "trace"] in
+  let run = work / "run" in
   let children = created r.events "0" in
   let of_command =
     List.concat_map (fun (directory, (call : Reader.call)) ->
@@ -985,7 +1018,7 @@ let steps c r expected =
       | None when (call.name = "mkdir" || call.name = "mkdirat") && paths directory call = [run] ->
           [Made_run_directory]
       | None -> [])
-      (located c.directory (Reader.calls r.events "0")) in
+      (located c.workspace (Reader.calls r.events "0")) in
   let runners =
     List.filter_map (function
       | Reader.Exec { path; _ } when String.starts_with ~prefix:"../in/runner/" path ->
@@ -1238,7 +1271,8 @@ let recorded proxy = lines (read (record_of proxy))
 let recorded_of_nothing c proxy arguments =
   plan proxy [Refuse "only recorded"];
   let finished =
-    execute c (Filename.basename proxy.place ^ "-given-nothing") ~program:(program proxy)
+    (* Where the command starts the engine: the shell of the launcher adds PWD. *)
+    execute { c with directory = c.workspace } (Filename.basename proxy.place ^ "-given-nothing") ~program:(program proxy)
       ~stdin:"/dev/null" arguments in
   if finished.status <> 1 || finished.err <> "only recorded\n" then
     failed ~evidence:finished.err_file ~expected:"the proxy to record and refuse"

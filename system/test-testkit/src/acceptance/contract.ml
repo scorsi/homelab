@@ -11,76 +11,76 @@ let corpus name = "corpus-systemtest:" ^ name
 let replace_line number line =
   List.mapi (fun i old -> if i + 1 = number then line else old)
 
+let nine =
+  [ "hlab-build"; "build-config"; "hlab-package"; "package-config"; "store"; "index"; "passes";
+    "scratch"; "work" ]
+
 let usage c =
-  let raw_refused tag arguments diagnostic =
-    refused c (raw c tag arguments) ("usage " ^ diagnostic) in
+  let ask c tag arguments diagnostic = refused c (raw c tag arguments) ("usage " ^ diagnostic) in
   let unused = c.directory / "unused" in
-  raw_refused "no-command" [] "expected run";
-  raw_refused "wrong-command" ["build"] "expected run";
-  raw_refused "unknown" ["run"; "--unknown"; unused] "unknown or duplicate option --unknown";
-  raw_refused "duplicate" ["run"; "--config"; c.configuration; "--config"; unused]
+  ask c "no-command" [] "expected run";
+  ask c "wrong-command" ["build"] "expected run";
+  ask c "another-option" ["run"; "--config"; unused; "--workspace"; c.workspace]
+    "unknown or duplicate option --workspace";
+  ask c "duplicate" ["run"; "--config"; unused; "--config"; unused]
     "unknown or duplicate option --config";
-  raw_refused "no-value" ["run"; "--config"] "missing value for --config";
-  raw_refused "option-value" ["run"; "--config"; "--workspace"; unused]
-    "missing value for --config";
-  raw_refused "left-to-right" ["run"; "--workspace"; "relative"; "--unknown"; unused]
-    "expected absolute path for --workspace";
-  raw_refused "missing-first" ["run"] "missing --config";
-  let ask c tag labels diagnostic = refused c (request c tag labels) ("usage " ^ diagnostic) in
-  List.iter (fun option ->
-    ask { c with omitted = [option] } ("missing-" ^ option) [corpus "passes"]
-      ("missing --" ^ option);
-    if option <> "revision" then
-      ask { c with replaced = [option, "relative"] } ("relative-" ^ option) [corpus "passes"]
-        ("expected absolute path for --" ^ option))
-    [ "config"; "workspace"; "revision"; "hlab-build"; "build-config"; "hlab-package";
-      "package-config"; "store"; "index"; "passes"; "scratch"; "trace"; "work"; "out" ];
-  ask { c with replaced = ["revision", "bad revision"] } "revision" [corpus "passes"]
-    "invalid revision";
-  ask c "invalid-label" [corpus "UPPER"] ("unexpected argument " ^ corpus "UPPER");
-  ask c "no-label" [] "expected a scenario label";
-  (* The three refusals of the mkdir of --out, once the lock is held. *)
-  Unix.mkdir (c.directory / "existing") 0o700;
-  write (c.directory / "parent-file") "";
-  List.iter (fun (tag, name, reason) ->
-    let out = c.directory / name in
-    ask { c with out = Some out } tag [corpus "passes"] (Printf.sprintf "--out %s%s" out reason))
-    [ "existing", "existing", " already exists";
-      "missing-parent", "not-there/out", ": No such file or directory";
-      "non-directory-parent", "parent-file/out", ": Not a directory" ]
+  ask c "no-value" ["run"; "--config"] "missing value for --config";
+  ask c "option-value" ["run"; "--config"; "--unknown"] "missing value for --config";
+  ask c "relative" ["run"; "--config"; "relative"; "--unknown"]
+    "expected absolute path for --config";
+  ask c "missing" ["run"; corpus "passes"] "missing --config";
+  ask c "invalid-label" ["run"; "--config"; unused; corpus "UPPER"]
+    ("unexpected argument " ^ corpus "UPPER");
+  (* A working directory that is no workspace, before a configuration that is not there. *)
+  let linked = c.directory / "linked" in
+  Unix.mkdir linked 0o700;
+  Unix.symlink (c.workspace / "system") (linked / "system");
+  List.iter (fun (tag, workspace) ->
+    ask { c with workspace } tag ["run"; "--config"; unused]
+      (Printf.sprintf "the working directory %s is no workspace: it holds no layer" workspace))
+    ["no-layer", c.directory; "project", c.project; "linked-layer", linked]
 
 let config c =
   let path = c.configuration in
-  let valid = lines c.valid_configuration in
-  let ask tag diagnostic = refused c (request c tag [corpus "passes"]) ("config " ^ diagnostic) in
+  let valid = lines (configuration_text c) in
+  let next = List.length valid + 1 in
+  let ask tag diagnostic =
+    refused c (raw c tag ["run"; "--config"; path; corpus "passes"]) ("config " ^ diagnostic) in
   let with_text tag bytes diagnostic = write path bytes; ask tag (path ^ ": " ^ diagnostic) in
-  Unix.unlink path;
   ask "unreadable" (path ^ ": No such file or directory");
   Unix.mkdir path 0o700;
   ask "config-is-directory" "Is a directory";
   Unix.rmdir path;
-  with_text "missing-final-lf" "test-config 1" "missing final LF";
+  with_text "missing-final-lf" "test-config 2" "missing final LF";
+  let without keywords =
+    List.filter (fun line -> not (List.exists (fun keyword ->
+      String.starts_with ~prefix:(keyword ^ " ") line) keywords)) valid in
   List.iter (fun (keyword, missing) ->
-    let others = List.filter (fun line -> not (String.starts_with ~prefix:(keyword ^ " ") line)) in
-    with_text ("missing-" ^ keyword) (text (others valid)) ("missing " ^ missing))
-    [ "test-config", "test-config 1"; "eval-time-limit-ms", "eval-time-limit-ms";
-      "eval-memory-limit-bytes", "eval-memory-limit-bytes"; "eval-depth-limit", "eval-depth-limit";
-      "language-library", "language-library" ];
-  with_text "limits-first" "test-config 1\n" "missing eval-time-limit-ms";
+    with_text ("missing-" ^ keyword) (text (without [keyword])) ("missing " ^ missing))
+    (("test-config", "test-config 2")
+     :: List.map (fun keyword -> keyword, keyword)
+          (["eval-time-limit-ms"; "eval-memory-limit-bytes"; "eval-depth-limit";
+            "language-library"] @ nine));
+  with_text "limits-first" "test-config 2\n" "missing eval-time-limit-ms";
+  with_text "first-of-the-nine" (text (without ["index"; "work"])) "missing index";
   let malformed tag lines number =
     with_text tag (text lines) (Printf.sprintf "malformed or duplicate line %d" number) in
   List.iteri (fun i line ->
-    malformed (Printf.sprintf "duplicate-%d" (i + 1)) (valid @ [line]) 8) valid;
+    malformed (Printf.sprintf "duplicate-%d" (i + 1)) (valid @ [line]) next) valid;
   let external_ = "namespace-project " ^ (c.directory / "external/system/check") in
-  malformed "duplicate-namespace" (valid @ [external_; external_]) 9;
+  malformed "duplicate-namespace" (valid @ [external_; external_]) (next + 1);
   List.iter (fun (tag, number, line) -> malformed tag (replace_line number line valid) number)
-    [ "version", 1, "test-config 2";
+    [ "version", 1, "test-config 1";
       "time-malformed", 2, "eval-time-limit-ms 60000ms";
       "time-zero", 2, "eval-time-limit-ms 0";
       "memory-overflow", 3, "eval-memory-limit-bytes 18446744073709551616";
       "depth-overflow", 4, "eval-depth-limit 10001";
       "library-parent", 5, "language-library ../escape" ];
-  List.iter (fun (tag, line) -> malformed tag (valid @ [line]) 8)
+  List.iter (fun keyword ->
+    let others = without [keyword] in
+    malformed ("relative-" ^ keyword) (others @ [keyword ^ " relative"]) (List.length others + 1))
+    nine;
+  List.iter (fun (tag, line) -> malformed tag (valid @ [line]) next)
     [ "namespace-relative", "namespace-project system/check";
       "hidden-relative", "hidden-path relative";
       "hidden-dot-dot", Printf.sprintf "hidden-path %s/directory/../bad" c.directory;
@@ -90,58 +90,90 @@ let config c =
       "blank", "";
       "comment", "# comment";
       "nul", Printf.sprintf "hidden-path %s/prefix\000suffix" c.directory;
-      "utf8", Printf.sprintf "hidden-path %s/prefix\255suffix" c.directory ]
+      "utf8", Printf.sprintf "hidden-path %s/prefix\255suffix" c.directory ];
+
+  (* A configuration hides its own files: each of the five things in turn is in sight. *)
+  let unhidden = "is not hidden: no hidden-path line covers it" in
+  let hidden path = "hidden-path " ^ path in
+  let own = Filename.dirname path in
+  let shown directory = List.filter (( <> ) (hidden directory)) valid in
+  write path (text (shown own));
+  ask "file-in-sight" (path ^ " " ^ unhidden);
+  let apart = c.directory / "apart" in
+  Unix.mkdir apart 0o700;
+  List.iter (fun keyword ->
+    let line = keyword ^ " " ^ (apart / keyword) in
+    with_text (keyword ^ "-in-sight") (text (without [keyword] @ [line])) (line ^ " " ^ unhidden))
+    ["build-config"; "package-config"];
+  let builder = Filename.dirname c.builder and packager = Filename.dirname c.packager in
+  with_text "hlab-build-in-sight" (text (shown builder))
+    (Printf.sprintf "hlab-build %s %s" c.builder unhidden);
+  (* Four are covered, by a directory above and through a link; a line that leads nowhere covers
+     nothing. *)
+  let link = c.directory / "builder-link" in
+  Unix.symlink builder link;
+  let covered =
+    List.filter (fun line -> not (List.mem line (List.map hidden [own; builder; packager]))) valid
+    @ List.map hidden [c.directory; link; packager / "nothing"] in
+  with_text "hlab-package-in-sight" (text covered)
+    (Printf.sprintf "hlab-package %s %s" c.packager unhidden)
 
 let overlaps c =
   (* Every place that a broken command could lock, make or remove is made for this case. *)
   let place name = c.directory / ("overlap-" ^ name) in
   let alias name = place name ^ "-alias" in
-  let all = ["workspace"; "store"; "index"; "scratch"; "work"; "passes"; "out"] in
+  (* What each holds: a name that the command makes, for the work directory. *)
+  let child name = alias name / "out" in
   List.iter (fun name ->
     Unix.mkdir (place name) 0o700;
-    if name <> "work" then Unix.mkdir (place name / "child") 0o700;
+    Unix.mkdir (place name / "out") 0o700;
     Unix.symlink (place name) (alias name))
-    all;
+    ["workspace"; "store"; "index"; "passes"; "scratch"; "work"];
+  let workspace path = Unix.mkdir path 0o700; Unix.mkdir (path / "system") 0o700; path in
+  Unix.mkdir (place "workspace" / "system") 0o700;
   let c =
     { c with workspace = place "workspace"; store = place "store"; index = place "index";
              scratch = place "scratch"; work = place "work"; passes = place "passes" } in
-  let inside option path container directory =
-    Printf.sprintf "usage --%s %s is inside --%s %s" option path container directory in
-  List.iter (fun name ->
+  let count = ref 0 in
+  let ask c diagnostic =
+    incr count;
+    refused c (request c (Printf.sprintf "overlap-%d" !count) [corpus "passes"])
+      ("config " ^ diagnostic) in
+  let line keyword path diagnostic =
+    ask { c with replaced = [keyword, path] }
+      (Printf.sprintf "%s: %s %s is %s" c.configuration keyword path diagnostic) in
+  let inside keyword path directory =
+    line keyword path (Printf.sprintf "inside %s %s" directory (place directory)) in
+  List.iter (fun keyword ->
+    List.iter (fun path -> line keyword path ("inside the workspace " ^ c.workspace))
+      [alias "workspace"; child "workspace"; alias "workspace" / "unborn"])
+    ["store"; "index"; "passes"; "scratch"; "work"];
+  (* Two directories that are one are refused as the first in the other. *)
+  let apart keyword others =
     List.iter (fun other ->
-      if name <> other then
-        List.iter (fun child ->
-          let given = if child then alias other / "child" else alias other in
-          let c = if other = "out" then { c with out = Some (place "out") } else c in
-          let r =
-            request { c with replaced = [name, given] }
-              (Printf.sprintf "%s-%s%s" name other (if child then "-child" else ""))
-              [corpus "passes"] in
-          (* Of two paths that are equal, the option that is checked first is the one refused. *)
-          let first =
-            not child && (name = "passes" && other = "work"
-                          || name = "out" && (other = "work" || other = "passes")) in
-          refused c r
-            (if first then inside other (place other) name given
-             else inside name given other (place other)))
-          [false; true])
-      all)
-    ["work"; "passes"; "out"];
-  let unborn option container name =
-    let path = alias container / name in
-    refused c
-      (request { c with replaced = [option, path] } ("unborn-" ^ option) [corpus "passes"])
-      (inside option path container (place container));
-    absent (place container / name) in
-  unborn "out" "workspace" "new-out";
-  unborn "passes" "store" "new-passes";
+      List.iter (fun path -> inside keyword path other) [alias other; child other];
+      List.iter (fun path -> inside other path keyword) [child keyword; child keyword / "unborn"])
+      others;
+    let c = { c with workspace = workspace (place keyword / "workspace") } in
+    ask c (Printf.sprintf "%s: the workspace %s is inside %s %s" c.configuration c.workspace keyword
+             (place keyword)) in
+  apart "work" ["store"; "index"; "passes"; "scratch"];
+  apart "passes" ["store"; "index"; "scratch"];
+  (* What is read or run, in the output that a request removes. *)
+  let removed name = place "work" / "out" / name in
+  let own = { c with configuration = removed "test-config" } in
+  ask own (Printf.sprintf "%s is inside work %s" own.configuration c.work);
+  List.iter (fun keyword -> inside keyword (removed keyword) "work")
+    ["build-config"; "package-config"; "hlab-build"; "hlab-package"];
+  Unix.symlink "nowhere" (place "nowhere");
+  line "index" (place "nowhere") "a link that leads nowhere";
   (* The command line, then the configuration, then the paths. *)
   let c = { c with replaced = ["passes", alias "store" / "new-passes"] } in
-  write c.configuration "test-config 1";
-  refused c (request c "configuration-before-overlap" [corpus "passes"])
-    (Printf.sprintf "config %s: missing final LF" c.configuration);
   refused c (request c "command-line-before-configuration" ["bad-label"])
-    "usage unexpected argument bad-label"
+    "usage unexpected argument bad-label";
+  write c.settings "unknown\n";
+  refused c (request c "configuration-before-overlap" [corpus "passes"])
+    (Printf.sprintf "config %s: malformed or duplicate line 1" c.configuration)
 
 let locks (r : result) =
   let is_lock = function Reader.Enter { name = "flock"; _ } -> true | _ -> false in
@@ -158,14 +190,17 @@ let work_directory c =
     absent r.trace in
   ignore (build c "warm" ["test-cli:runner"]);
   let c = { c with traced = true } in
-  List.iter (fun name -> Unix.mkdir (c.work / name) 0o700) ["run"; "requests"; "package"];
+  List.iter (fun name -> Unix.mkdir (c.work / name) 0o700) ["run"; "requests"; "package"; "out"];
   write (c.work / "run/owned") "keep this run\n";
+  write (c.work / "out/earlier") "keep this output\n";
+  write (c.work / "trace") "keep this trace\n";
   write (c.work / "a-foreign") "the first foreign file\n";
   write (c.work / "z-foreign") "another foreign file\n";
   let before = tree c.work in
   let r = request c "foreign-file" [corpus "passes"] in
   refused_unlocked r 2
-    (Printf.sprintf "usage --work %s holds a-foreign, which the test command did not make" c.work);
+    (Printf.sprintf "config %s: work %s holds a-foreign, which the test command did not make"
+       c.configuration c.work);
   if locks r <> 0 then
     Suite.fail ~expected:"no lock before the look" ~seen:"flock" ~evidence:(syscalls c r);
   same_lines "the work directory" ~expected:before (tree c.work) ~evidence:c.work;
@@ -175,6 +210,9 @@ let work_directory c =
   expect_status r 0;
   diagnostics r [];
   runs r ["pass " ^ corpus "passes" ^ " passes"];
+  (* The listing of the output says that nothing of the earlier one is left. The engine has only
+     hits, and writes no trace. *)
+  absent r.trace;
   (* The same look does see a lock when one is taken. *)
   if locks r = 0 then
     Suite.fail ~expected:"the lock of a request" ~seen:"no flock" ~evidence:(syscalls c r);
@@ -209,13 +247,12 @@ let signals c =
   nothing_left c;
   let quiet = proxy c "quiet-build" in
   plan quiet [Quiet];
-  let r =
-    request { c with builder = program quiet; unannounced = [corpus "passes", "passes"] }
-      "broken-pipe-outcome" [corpus "passes"] in
+  (* The first that the command writes itself, once planning has ended, ends the request. *)
+  let c = { c with builder = program quiet } in
+  let r = request c "broken-pipe-planned" [corpus "passes"] in
   expect_status r 1;
   diagnostics r ["error system Broken pipe"];
-  let result = directory_of_run r ~label:(corpus "passes") ~test:"passes" in
-  statement result ~class_:"pass" ~reason:None;
+  same_lines "the output" ~expected:[] (Suite.entries r.output) ~evidence:r.output;
   nothing_left c
 
 let plan_module = {|(ns corpus.plan
@@ -247,7 +284,7 @@ let planning c =
   append test_file
     "(defscenario a-never (assoc corpus :namespace \"corpus.plan\" :tests [\"never-returns\"]))\n\
      (defscenario z-refuse (assoc corpus :namespace \"corpus.plan\" :tests [\"missing\"]))\n";
-  edit c.configuration ~from:"eval-time-limit-ms 60000" ~into:"eval-time-limit-ms 20000";
+  edit c.settings ~from:"eval-time-limit-ms 60000" ~into:"eval-time-limit-ms 20000";
   let r = request c "no-procedure" [corpus "a-never"; corpus "z-refuse"] in
   refused_by_planning c r
     [Printf.sprintf "error test %s: scenario z-refuse: corpus.plan defines no test missing"
@@ -255,7 +292,7 @@ let planning c =
   if r.elapsed_ms > 10_000 then
     Suite.fail ~expected:"a refusal within 10000 ms" ~seen:(Printf.sprintf "%d ms" r.elapsed_ms)
       ~evidence:(syscalls c r);
-  write c.configuration c.valid_configuration;
+  write c.settings c.valid_settings;
 
   (* What the last problems build, built before it is traced. *)
   ignore (build c "warm" ["test-cli:runner"; "corpus-systemtest:data"]);
@@ -464,7 +501,7 @@ let materialization c =
   (* The source is edited once the engine has reported: the run has the bytes that were planned. *)
   let arguments =
     ["artifacts"; "--config"; c.build_config; "--workspace"; c.workspace; "--store"; c.store;
-     "--index"; c.index; "--scratch"; c.scratch; "--trace"; c.directory / "traces/stale-source";
+     "--index"; c.index; "--scratch"; c.scratch; "--trace"; c.work / "trace";
      "--system-consumer"; "corpus-systemtest"; "--emit";
      c.work / "requests/corpus-systemtest.report"; "test-cli:runner"] in
   let given_nothing = recorded_of_nothing c interposed arguments in
@@ -496,6 +533,9 @@ let materialization c =
     let r = request through tag [corpus "reuse-artifact"] in
     expect_status r 1;
     runs r [];
+    if r.planned <> Some 1 then
+      Suite.fail ~expected:"planned 1, and no line of a run" ~seen:r.finished.out
+        ~evidence:r.finished.out_file;
     absent (r.output / "corpus-systemtest");
     nothing_left c;
     (match lines r.finished.err with

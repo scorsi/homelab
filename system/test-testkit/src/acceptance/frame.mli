@@ -28,11 +28,13 @@ type case = {
   directory : string;  (* the case's own, its links followed; everything below is in it *)
   evidence : string;  (* what the harness writes: TAG.out, TAG.err, TAG.syscalls, listings *)
   project : string;  (* corpus-systemtest, in the copy of the workspace *)
-  valid_configuration : string;  (* the text of the test configuration that [setup] wrote *)
+  valid_settings : string;  (* the text of the settings that [setup] wrote *)
   ledger : ledger;
-  (* The values of the options. *)
-  workspace : string;
-  configuration : string;
+  workspace : string;  (* the working directory of the command *)
+  settings : string;
+  (* The file of the lines of the configuration that name no file and no directory of the case: a
+     case edits it. *)
+  configuration : string;  (* written by each request: the settings and the lines below *)
   build_config : string;
   package_config : string;
   builder : string;
@@ -42,24 +44,25 @@ type case = {
   scratch : string;
   passes : string;
   work : string;  (* made empty *)
-  out : string option;  (* [None]: DIRECTORY/TAG.output, new for each request *)
-  replaced : (string * string) list;  (* option without "--", and its value in place of the above *)
-  omitted : string list;  (* options that are left out *)
+  replaced : (string * string) list;  (* the keyword of a line, and its path in place of the above *)
+  omitted : string list;  (* the lines that are left out *)
   (* How the command is started. *)
   traced : bool;
   ignored : int list;  (* the signals that it inherits ignored *)
   closed_output : bool;  (* its standard output is a pipe that nobody reads *)
-  unannounced : (string * string) list;
-  (* The label and the test of each run that passes and whose line the closed output loses. *)
 }
 
 (* Lay out the case: a copy of the workspace with the fixture project of
    WORKSPACE/system/test-cli/tests/acceptance/fixtures/ added, the three configurations, a store.
-   The test configuration states the capability present and hides the toolchains. *)
+   The settings state the capability present and hide the toolchains. *)
 val setup : inputs -> string -> case
 
-(* The test configuration without the line that hides the toolchains, for a scenario that builds. *)
+(* The settings without the line that hides the toolchains, for a scenario that builds. *)
 val show_toolchains : case -> unit
+
+(* The configuration of the next request: the settings, the nine lines, and a line [hidden-path] for
+   the directory of its own files and for that of each program. *)
+val configuration_text : case -> string
 
 (* Files. *)
 
@@ -118,23 +121,24 @@ val object_of : case -> string -> string
 type result = {
   finished : finished;
   arguments : string list;  (* of the command *)
-  output : string;  (* the --out that it was given *)
-  trace : string;  (* the --trace that it was given *)
+  output : string;  (* a copy of WORK/out; absent when the request took no work directory *)
+  trace : string;  (* a copy of WORK/trace, when there is one *)
+  planned : int option;  (* the N of the line [planned N] *)
   runs : Format_command.output list;  (* the lines of the runs that were asked, in order *)
   events : Reader.event list;  (* the trace of its system calls; none when it was not traced *)
   elapsed_ms : int;  (* from its start to its end *)
 }
 
-(* The request of these labels. The command is given a value for every option of its synopsis, but
-   for [omitted]. Before it starts, every path of an option under which something is locked, made
+(* The request of these labels, started in the workspace with the configuration of the case, which it
+   writes. Before it starts, every line of the configuration under which something is locked, made
    or removed is resolved, and one that is not below the case's directory fails the case: the
    command is not started. After it, whatever its ending: no process that it left, no mount or
-   namespace added, exactly the files that its lines account for in --work, --passes, its parent,
-   --out and the case's directory, and, when it was traced, nothing that the command, the holder
-   or the supervisor created elsewhere. *)
+   namespace added, exactly the files that its lines account for in the work directory, in the index
+   of passes, its parent and the case's directory, and, when it was traced, nothing that the
+   command, the holder or the supervisor created elsewhere. *)
 val request : case -> string -> string list -> result
 
-(* The same with these arguments as they are, from the first: "run" and its options. *)
+(* The same with these arguments as they are, from the first, and the files as they are. *)
 val raw : case -> string -> string list -> result
 
 val expect_status : result -> int -> unit
@@ -146,7 +150,7 @@ val diagnostics : result -> string list -> unit
 val runs : result -> string list -> unit
 val keys : result -> string list
 
-(* OUT/PROJECT/SCENARIO/TEST *)
+(* OUT/PROJECT/SCENARIO/TEST, in the copy. *)
 val directory_of_run : result -> label:string -> test:string -> string
 
 (* The exact files of the directory of a run; its exact statement. *)
@@ -159,8 +163,8 @@ val report : string -> Format_report.t
 (* That the report holds the log message. *)
 val logged : string -> string -> unit
 
-(* Refused before the lock or by the mkdir of --out: status 2, the one line "error DIAGNOSTIC",
-   nothing on standard output, no --out, no --trace and nothing of a run. *)
+(* Refused before anything was removed: status 2, the one line "error DIAGNOSTIC", nothing on
+   standard output, the work directory as it was and nothing of a run. *)
 val refused : case -> result -> string -> unit
 
 (* Refused by planning, or after it: no run in the output, no index of passes made. *)

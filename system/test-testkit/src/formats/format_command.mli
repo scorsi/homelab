@@ -24,5 +24,18 @@ type diagnostic =
    ("hit LABEL ACTION KEY"): whoever reads keeps the labels and tests that it asked for. *)
 val output : string -> (output list, string) result
 
+(* A standard output, split at its line `planned N`. *)
+type request = {
+  programs : string list;  (* the whole lines before it *)
+  unended : string;  (* what a program left without an end just before it, or "" *)
+  planned : int option;  (* N; [None] when there is no such line *)
+  runs : output list;  (* the lines after it, each of a run *)
+}
+
+(* [request ~status bytes] reads the standard output of a request that ended with this status.
+   [Error] for a line after `planned N` that is of no run, for more of them than N and, with the
+   status 0, for anything but N runs, one at least, each a hit or a pass. *)
+val request : status:int -> string -> (request, string) result
+
 (* The lines of a standard error, in order; [Error] for bytes that do not end with LF. *)
 val diagnostics : string -> (diagnostic list, string) result

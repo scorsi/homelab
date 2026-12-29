@@ -127,11 +127,13 @@
        :stdlib-libraries toolchain-libraries
        :c-link-flags []})))
 
-; The reader of the tracer's lines.
+; The readers of the tracer's lines and of the lines of the test command.
 (deftarget reader-units
   (ocaml-test
     (merge test-fields
-      {:srcs ["tests/reader_test.ml"]
+      {:srcs ["tests/reader_test.ml"
+              "src/formats/format_text.ml" "src/formats/format_text.mli"
+              "src/formats/format_command.ml" "src/formats/format_command.mli"]
        :run-srcs []
        :executable :internal
        :links [trace-library]

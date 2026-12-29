@@ -35,9 +35,9 @@ checks SUITE ARGUMENT... WORK [CASE...]
   repository**: the list of the suites in `src/checks.ml`, each with its number, which is
   written as a number and never computed from the cases.
 
-  | `acceptance` | `supervision` | `passes` | `small` | `runner` | `isolation` | `vectors` | `formats` | `tracer` | `labels` |
-  |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-  | 19 | 260 | 157 | 17 | 22 | 264 | 6 | 12 | 13 | 3 |
+  | `acceptance` | `supervision` | `passes` | `small` | `runner` | `isolation` | `vectors` | `formats` | `tracer` |
+  |---:|---:|---:|---:|---:|---:|---:|---:|---:|
+  | 19 | 260 | 157 | 17 | 22 | 264 | 6 | 12 | 13 |
 
   The numbers here and the `N cases` of each section below repeat that table and decide
   nothing. They are those of a start without a `CASE`, and none depends on the host.
@@ -53,10 +53,9 @@ checks SUITE ARGUMENT... WORK [CASE...]
   commit. A number that follows a suite which lost a case is a line of that change, and
   its reviewer reads it: that line is what the rule gives, and no more. A case that is
   replaced by another, the number kept, is not seen.
-- **Why the frame, and not whoever starts the suite**: the gate is a launcher, and reads no
-  output. The script that it replaced compared the last line of each suite with a number
-  of its own, since a status of 0 alone is also given by a suite that lost cases. The
-  status now says both.
+- **Why the frame, and not whoever starts the suite**: a person starts a suite, and reads no
+  output for a count. A status of 0 alone would also be given by a suite that lost cases:
+  this one says both.
 - **A `WORK` that cannot be removed after every case passed is a failure**: status 1, after
   the count line, with the reason on standard error. **The frame removes a tree of any
   depth**: it enters each directory and removes its entries by their names, so no path that
@@ -421,7 +420,7 @@ request and of planning read.
 
 - No case is dropped.
 - **`root paths are refused under the guarded tracer`** runs `--root-guard-child` under
-  the tracer in six variants. A rule of `1+` denies each call that would change the host;
+  the tracer in five variants, one for each line of the configuration that names a directory of the request. A rule of `1+` denies each call that would change the host;
   `openat` uses `256+` to allow the loader's first calls.
 - 17 cases.
 - What the trace does not show, the suite has other evidence for: the call after the first
@@ -433,7 +432,7 @@ request and of planning read.
 ## `acceptance`
 
 ```
-checks acceptance HLAB-BUILD HLAB-PACKAGE TEST-COMMAND TOOLCHAINS CAS-TEST-TOOL TRACER
+checks acceptance HLAB-BUILD HLAB-PACKAGE HLAB-TEST TOOLCHAINS CAS-TEST-TOOL TRACER
                   WORKSPACE WORK [CASE...]
 ```
 
@@ -443,22 +442,23 @@ contract with the product is [`verification.md`](../../test-cli/docs/verificatio
 command, which this harness applies whole: what it observes by itself, the matrix of the
 criteria, the known-bad corpus.
 
-- `HLAB-BUILD`, `HLAB-PACKAGE` and `TEST-COMMAND` are restored executables, `TOOLCHAINS` the
+- `HLAB-BUILD`, `HLAB-PACKAGE` and `HLAB-TEST` are restored executables, `TOOLCHAINS` the
   directory of the pinned toolchains, `CAS-TEST-TOOL` the store's test tool.
 - **`WORKSPACE` is a directory that holds the revision under test**, which the harness only
-  reads: it copies it for each case and adds the fixture projects to the copy. The shell
-  harness archived `HEAD` with `git`; whoever starts this one gives it a clean extraction.
+  reads: it copies it for each case and adds the fixture projects to the copy. **Whoever
+  starts the suite gives it a clean worktree of the revision, never a checkout whose root
+  holds what its version control ignores**: the copy is of the whole directory.
 - **The fixtures stay where they are**, `system/test-cli/tests/acceptance/fixtures/`, read
   from `WORKSPACE`, as [their README](../../test-cli/tests/acceptance/fixtures/README.md) says: the
   known-bad corpus, `corpus-systemtest`, is a project in the common language, and is data here.
 
-| Case | What it checks | M0007 |
+| Case | What it checks | Criterion |
 |---|---|---|
-| `usage` | Command and options; omissions, relative paths, duplicate/unknown options, revision and labels; output `mkdir` refusals. | Command contract |
-| `config` | Missing file/final LF/header/limits/library; malformed lines and duplicates independently; precedence. | Command contract |
-| `overlaps` | Every ordered pair of request directories in the CLI exclusion rule, with symlink equality and containment, including destinations not yet created and argument/configuration precedence. | Command contract |
-| `work-directory` | Foreign files are refused before locking and leave a pre-existing run intact. A directory with only command-owned names is accepted; a regular file is refused. | Command contract |
-| `signals` | An inherited ignored `SIGCHLD` does not break the build, package or run waits. A closed pipe ends the build process with `SIGPIPE`; a closed pipe at the command's own write ends the request with `Broken pipe`. | Command contract |
+| `usage` | `expected run`; an option other than `--config`, `--config` twice, without a value and with a relative one; an argument that is no label; **a working directory that is no workspace**: a directory without a layer, a project directory, and one whose `system` is a link. Each with its text, status 2, and nothing created under the directories of the configuration. | Command contract; M0017 2 |
+| `config` | Missing file/final LF/header/limits/library; **each of the nine lines missing in turn, the first in their order when two are**; malformed lines and duplicates independently, a relative path of each of the nine among them; a file of version 1; **a configuration that does not hide its own files**, each of the five things left out in turn, the others covered by their own line, and once by a directory above and through a link; a line that leads nowhere covers nothing. | Command contract; M0017 2 |
+| `overlaps` | The first five rules of [the paths](../../test-cli/docs/cli.md#the-paths-of-a-request), **in both directions**: each of the five lines as the workspace and inside it; `work` against `store`, `index`, `passes`, `scratch` and the workspace, each inside the other; `passes` likewise; what is read or run, in `WORK/out`. Through a link, with equality and containment, and with a destination that is yet to be made; a line that is a link which leads nowhere. The command line comes before the configuration, and the configuration before the paths. That the rules are looked at again under the lock, with a link turned while the request waits, is held by the test `test-engine:request`. | Command contract |
+| `work-directory` | Foreign files are refused before locking and leave a pre-existing run, output and trace intact. A directory with only the five command-owned names is accepted; a regular file is refused. **`WORK/out` holds no file of the request before, and `WORK/trace` none of its bytes**: a sentinel in each is gone, and no trace is there after a request whose build actions are all hits. An `out` that is a file and a `trace` that is a directory are held by `test-engine:request`. | Command contract |
+| `signals` | An inherited ignored `SIGCHLD` does not break the build, package or run waits. A closed pipe ends the build process with `SIGPIPE`; a closed pipe at the command's own first write, the line `planned N`, ends the request with `Broken pipe` and no run. | Command contract |
 | `planning` | An earlier valid scenario does not run if the later one fails P2–P6. Exact located diagnostics and no test procedures called: a request that includes a nonterminating test is refused within 10 seconds, with a 20-second evaluation limit. | 1 |
 | `effects` | With and without its test file, the real build engine evaluates, summarizes and builds the same workspace identically. A pure test library is usable by a build file; a scenario namespace is refused. A package file and a test file that try to reach `test.native` are refused before a build starts. | 8 |
 | `installed-evaluates` | Compare the installed engine's bundle exported on stdout, by bytes and digest, with the result of evaluating the same fixture workspace on the host. The report records the installed engine first, then the built engine. Both subsequent requests hit and restore the same tree; only the one on a different scratch path executes build actions. | 2 |
@@ -466,25 +466,37 @@ criteria, the known-bad corpus.
 | `fresh-environments` | Three starts; compare the bytes emitted by each command with the expected views of each start, using offsets from the report. Check the absent file in start 2 and the read of the transferred directory in start 3. | 5 |
 | `build-systemtest` | One request for six named scenarios of `build-systemtest`, `distribution`, `fresh-environments`, `inspector`, `installed-evaluates`, `ordered-steps` and `witness-starts`, passes every test that they declare, in label and declaration order. A second request on the same scratch hits them all, executes no action and restores the same files. | 2, 3, 5, 11 |
 | `capability` | Absent on a miss, unstated, present, and absent on a hit; output layout, diagnostics, key equality and no supervision on a miss with capability absent or on a hit. | 6 |
-| `corpus` | All eight [known-bad corpus rows](../../test-cli/docs/verification.md#the-known-bad-corpus), including the exact assertion and cause, both deadlines, a sleeping command's helper and runner killed from outside, and a refused capability. Failed runs leave the existing pass index and store unchanged. A repeated failure still runs. | 6, 7, 9, 10 |
+| `corpus` | All eight [known-bad corpus rows](../../test-cli/docs/verification.md#the-known-bad-corpus), including the exact assertion and cause, both deadlines, a sleeping command's helper and runner killed from outside, and a refused capability. Failed runs publish nothing: the pass index holds what it held, and the store gains no file that a run wrote, on a store that already held every input of the request. A repeated failure still runs. | 6, 7, 9, 10 |
 | `cleanup` | Kill the command, check its processes and namespaces have ended within 5 seconds and its run directory still matches the live listing, then retry. Also kill the supervisor with the command alive and exhaust the runner's process memory. | 9 |
-| `host-paths` | Probe every request path from inside the environment, as well as configured hidden paths. Check the resolved and deduplicated path list, root and `/proc` refusals, and lengths exactly at and one byte above the format bound. | 2 |
+| `host-paths` | Probe every request path from inside the environment, as well as configured hidden paths, **the configuration, its two files and the directories of the two executables among them, each found empty**. Check the resolved and deduplicated path list, root and `/proc` refusals, and lengths exactly at and one byte above the format bound. | 2 |
 | `materialization` | The build subprocess receives exact arguments, an empty environment and `/dev/null`. Edit a source after the build report and verify that the runner uses the previously read bytes. Remove or corrupt a named artifact after the build report; the request fails and removes its run directory. During a live run compare the declaration, sources, runner artifacts and installed package root. | Command contract |
 | `output-copy` | A synthetic runner writes an oversized statement, two streams, a declared report and an unlisted file. The class uses the bounded read; the copied files have all their original bytes, and the unlisted file is absent. | Command contract |
-| `reuse` | Every row of the [reuse table](../../test-cli/docs/cli.md#what-a-second-request-does) together with the repeated failure in `corpus`. This includes the expansion of `step` and changes to `:grace-ms` and `:runner-memory-bytes`. | 4 |
+| `reuse` | Every row of the [reuse table](../../test-cli/docs/cli.md#what-a-second-request-does) together with the repeated failure in `corpus`, but the rows of a copy and of `:asked`. This includes the expansion of `step` and changes to `:grace-ms` and `:runner-memory-bytes`. **A byte of the build configuration**, a limit of the evaluation, which leaves every artifact with its reference: the run that is given the file is made again and no other, and the report of the engine has the bytes that it had. **A request without a label**, in a workspace that the case made without the known-bad corpus, asks the scenarios `:with-workspace` and prints `by-name` for the other; it is refused, status 1, once none is left to ask. A run by name, a copy, and the line `planned N` after a program that leaves its last line without an end are held by `test-engine:request` and `test-engine:plan`. **Every request of the suite is read by one reader**, `Format_command.request`: with the status 0 it asks for `planned N`, `N` being one at least, and for exactly `N` lines of runs, each a `hit` or a `pass`; the test `reader-units` holds it. | 4; M0017 1, 6, 7 |
 | `distribution` | The five bundle files and their executable flags, the relocated witness, and the incomplete launcher. Repeat with one fault at a time and require exactly the named assertion at its authored place, with `distribution-builds` still passing. For each library separately, load it from its copy outside the moved bundle with loader diagnostics enabled. | 11 |
 
 - 19 cases. **The last column is the row of [the matrix of the
-  criteria](../../test-cli/docs/verification.md#where-each-criterion-is-shown) that names the
-  case**; "Command contract" is a case that no criterion of the milestone names, and that
-  holds the command to [its own document](../../test-cli/docs/cli.md#checks).
+  criteria](../../test-cli/docs/verification.md#where-each-criterion-is-shown) of the
+  milestone M0007 that names the case**, and, after `M0017`, the criteria of that milestone
+  that the case shows on fixture workspaces; "Command contract" is a case that no criterion
+  names, and that holds the command to [its own document](../../test-cli/docs/cli.md#checks).
+- <a id="how-the-harness-starts-the-command"></a>**The harness starts the command as a person
+  does**: with `--config` and labels, in a working directory that is the workspace of the
+  case. For each request it writes the configuration, whose nine lines name the restored
+  `HLAB-BUILD` and `HLAB-PACKAGE`, their two configurations and the directories of the case;
+  the output and the trace are read under the work directory of that file. **Each
+  configuration [hides its own files](../../test-cli/docs/cli.md#a-configuration-hides-its-own-files)**:
+  a line for the directory of the case that holds the three files, and one for the directory
+  of each restored executable. No case gives the
+  command a revision, an output directory or a trace.
+- **No case was added for the request of M0017**: what it changed is held by the cases that
+  held the subject before, and by the unit tests of `test-engine` and of `test-cli`.
 - **The tests of `build-systemtest` are read in its test file, not listed in the harness**:
   for each of the six scenarios, the strings of the `:tests` vector of its `defscenario`,
   in their order, as `system/build-systemtest/test.sexp` of `WORKSPACE` writes them. A
   scenario of the six that the file lacks, or whose `:tests` is not a vector of strings on
   the lines of its form, fails the case. A list of tests in the harness went out of date
-  each time a scenario gained one. The other scenarios of the project are asked for by the
-  gate, from its list.
+  each time a scenario gained one. The other scenarios of the project are asked for by
+  `hlab-test`, run on the workspace.
 - The command suite does not repeat the [distribution checks of the build product and the
   build rule corpus](../../build-systemtest/README.md#distribution). The unexpected-exception
   handler of the command has no deterministic trigger in its interface and is not exercised.
@@ -523,8 +535,8 @@ criteria, the known-bad corpus.
     unsets `LD_LIBRARY_PATH`, `LD_AUDIT` and `LD_PRELOAD` and adds `PWD` and `SHLVL`. One of
     those three that the command would give is not seen: the limit of this check.
 - **No path that the harness gives the command lies outside the directory of its case**: the
-  frame refuses to start a request otherwise. So `host-paths` gives no `--trace /t`: the
-  refusal `--trace PATH lies in /` is shown by [`small`](#small), where the request runs under
+  frame refuses to start a request otherwise. So `host-paths` gives no line that leads to `/`: the
+  refusals `FILE: KEYWORD PATH leads to /` are shown by [`small`](#small), where the request runs under
   a tracer that fails every call that would change the host.
 - **The one use of a `PATH`**: the builds that the harness asks of the engine need the tools
   of the host that the toolchain scripts start, `sh`, `cp`, `tar` and the like. The frame has
@@ -676,50 +688,6 @@ nothing but a second place for the same mistake.
 - The native tests of the product go on reading all twelve files; nothing changes for them.
 - The two `README.md` of the vector directories say which files have an encoder and how a text
   vector is added.
-
-## `labels`
-
-```
-checks labels WORKSPACE GATE ON-DEMAND WORK [CASE...]
-```
-
-It replaces nothing. **A scenario that no gate asks for is a test that nobody runs**: one was
-written, verified and joined before anyone saw that nothing started it. `WORKSPACE` is the
-clean extraction of the revision; `GATE` and `ON-DEMAND` are the two lists that the gate
-keeps, of the scenarios that it asks the test command for, and of those that are asked for
-by hand: the ones that need the network or a tool that the gate's host need not have.
-
-- **A list is lines `PROJECT:SCENARIO`**, in bytewise order, each once, with no other line.
-  Every line ends with a line feed, the last included; an empty file is a list of nothing.
-- **The scenarios of the workspace are read in its test files**, with no link followed: a
-  line that starts with `(defscenario ` and a name. A test file is `LAYER/NAME/test.sexp`,
-  under the four layers, of whichever layer; or `NAME/test.sexp`, for a directory of the
-  root that is no layer, as `bootstrap/test.sexp`. **A test file [needs no build
-  file](../../test-engine/docs/test-files.md#a-test-file-needs-no-build-file), and the suite
-  looks for none**: the first part of a label is the name of the directory. It evaluates
-  nothing and links nothing of the product.
-- **A line that starts with `(defscenario ` and gives no name of a scenario fails the second
-  case**: metadata before the name, or a name that is none. A scenario that a test file would
-  declare otherwise, by a macro of its own, is not seen, and the project writes none so; a
-  line of that form inside a string of several lines would be counted, and none is written.
-- A `test.sexp` that is no regular file fails the second case. **So does a workspace
-  without any scenario**, and a name that two directories with a test file have.
-- **The suite enters no directory further**: it looks at `NAME/test.sexp` of each directory
-  of the root and of each layer, and at nothing below. `.git` is looked at as the others
-  are, and holds none.
-- A directory whose name is no name and that holds a test file is not refused for it: its
-  scenarios are in neither list, since no line of a list can name them, and fail the second
-  case so.
-- A line of a list that is no label, or that is out of order or repeated, is of the first
-  case; a label that is in both lists is of the second.
-
-| Case, by its name | Shows |
-|---|---|
-| `the lists are in order and without repetition` | each list by itself |
-| `every scenario of the workspace is in one list` | none is in neither, none in both |
-| `every label of a list is a scenario of the workspace` | no label is left behind a scenario that was removed or renamed |
-
-3 cases. It starts nothing and writes nothing but its directory.
 
 ## When a shell suite is removed
 
