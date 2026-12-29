@@ -13,6 +13,11 @@
 ; Give the OCaml runtime 192 MiB beyond the 64 MiB evaluation budget.
 (def runner-memory-bytes 268435456)
 
+; The files of the root that every scenario had, and the layers. The seed is in none: the toolchain
+; declaration and the pins have a content of their own.
+(def workspace-entries
+  [".gitignore" "AGENTS.md" "ORCHESTRATION.md" "README.md" "foundation" "system" "third-party"])
+
 ; What every scenario of groups 1 and 2 of docs/cases.md is given: the command under test, the
 ; tools that judge it and the workspace of the request.
 (def case-environments
@@ -21,7 +26,9 @@
            {:directory "box" :target "test-testkit:box"}
            {:directory "tracer" :target "test-testkit:tracer"}
            {:directory "store-tool" :target "content-addressed-store-testkit:tool"}
-           {:directory "repo" :request :workspace}]})
+           {:directory "repo" :request :workspace
+            :projects [] :entries workspace-entries :fixtures []}
+           {:directory "repo" :request :toolchains}]})
 
 (def case-engine-environments
   {"case-engine" (conj (get case-environments "case")

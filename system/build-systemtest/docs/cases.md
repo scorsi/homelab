@@ -24,7 +24,7 @@ one definition that each scenario names.
 | `box/` | [the box](../../test-testkit/docs/box.md): `box/box` | `test-testkit:box` |
 | `tools/` | [the inspector](../../build-testkit/README.md#the-inspector): `tools/inspector` | `build-testkit:inspector` |
 | `store-tool/cas-test-tool` | the store's test tool | `content-addressed-store-testkit:tool` |
-| `repo/` | the workspace of the request | `:request :workspace` |
+| `repo/` | the workspace of the request without the seed: its layers and the files of its root, and the toolchain declaration with the pins | `:request :workspace` and `:request :toolchains` |
 | `host-config` | the build configuration of the request | `:request :build-config` |
 
 - **The engine is the one that the request built**, not an installed one: these are cases of
@@ -37,8 +37,9 @@ one definition that each scenario names.
 - **`host-config` gives two**: the root of the pinned Rust toolchain, the value of its line
   `toolchain-root rust`, called `RUN` below; and the `PATH` of an action, the value of its
   line `environment PATH`.
-- **A run of these scenarios is made again when any file of the workspace changes**: the copy
-  is an input. They are scenarios of the gate, not of a loop of edits.
+- **A run of these scenarios is made again when any file of `repo/` changes**: the copy is an
+  input, with the toolchain declaration and the pins. The rest of `bootstrap/` is no part of
+  it. They are scenarios of the gate, not of a loop of edits.
 - **No command is a line of `/bin/sh`.** A command is `built/hlab-build`, a verb of the box
   or of the inspector, the store's test tool, a program that a build restored, or the pinned
   compiler by its path. A test asks the box for the root of its environment once, and writes

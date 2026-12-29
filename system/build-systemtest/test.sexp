@@ -13,6 +13,11 @@
 ; Give the OCaml runtime 192 MiB beyond the 64 MiB evaluation budget.
 (def runner-memory-bytes 268435456)
 
+; The files of the root that every scenario had, and the layers. The seed is in none: the toolchain
+; declaration and the pins have a content of their own.
+(def workspace-entries
+  [".gitignore" "AGENTS.md" "ORCHESTRATION.md" "README.md" "foundation" "system" "third-party"])
+
 (defscenario installed-evaluates
   {:asked :with-workspace
    :runner runner
@@ -91,8 +96,12 @@
                   {:path "bundle/libc.so.6" :target witness :artifact "libc.so.6"}]
     "builds" [{:directory "installed" :packages ["build-cli:hlab-build"]
                :platform "x86_64-unknown-linux-gnu"}
-              {:directory "ws-1" :request :workspace}
-              {:directory "ws-2" :request :workspace}
+              {:directory "ws-1" :request :workspace
+               :projects [] :entries workspace-entries :fixtures []}
+              {:directory "ws-1" :request :toolchains}
+              {:directory "ws-2" :request :workspace
+               :projects [] :entries workspace-entries :fixtures []}
+              {:directory "ws-2" :request :toolchains}
               {:path "config" :request :build-config}
               {:path "ws-1/system/distribution-field/build.sexp"
                :target "build-systemtest:distribution-field" :artifact "project.sexp"}
@@ -139,7 +148,9 @@
              {:directory "report" :target "build-systemtest:inspector-report-inputs"}
              {:directory "tracer" :target "test-testkit:tracer"}
              {:directory "store-tool" :target "content-addressed-store-testkit:tool"}
-             {:directory "checkout" :request :workspace}]}})
+             {:directory "checkout" :request :workspace
+              :projects [] :entries workspace-entries :fixtures []}
+             {:directory "checkout" :request :toolchains}]}})
 
 ; What every scenario of docs/cases.md is given: the engine that the request built, the tools that
 ; stand where a shell would, the workspace and the configuration of the request.
@@ -148,7 +159,9 @@
            {:directory "box" :target "test-testkit:box"}
            {:directory "tools" :target inspector-target}
            {:directory "store-tool" :target "content-addressed-store-testkit:tool"}
-           {:directory "repo" :request :workspace}
+           {:directory "repo" :request :workspace
+            :projects [] :entries workspace-entries :fixtures []}
+           {:directory "repo" :request :toolchains}
            {:path "host-config" :request :build-config}]})
 
 ; Six plans and several inspections of short vectors, without invoking a toolchain.

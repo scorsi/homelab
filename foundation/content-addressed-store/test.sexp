@@ -11,10 +11,17 @@
 (def evaluation-limits {:depth 512 :memory-bytes 67108864 :processor-ms 5000})
 (def runner-memory-bytes 268435456)
 
+; The files of the root that every scenario had, and the layers. The seed is in none: the toolchain
+; declaration and the pins have a content of their own.
+(def workspace-entries
+  [".gitignore" "AGENTS.md" "ORCHESTRATION.md" "README.md" "foundation" "system" "third-party"])
+
 (def store-environments
   {"store" [{:directory "store-tool" :target "content-addressed-store-testkit:tool"}
             {:directory "box" :target "test-testkit:box"}
-            {:directory "repo" :request :workspace}]})
+            {:directory "repo" :request :workspace
+             :projects [] :entries workspace-entries :fixtures []}
+            {:directory "repo" :request :toolchains}]})
 
 (defscenario corruption
   {:asked :with-workspace

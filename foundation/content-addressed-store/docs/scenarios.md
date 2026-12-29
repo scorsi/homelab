@@ -30,7 +30,7 @@ One environment, `store`:
 |---|---|---|
 | `store-tool/cas-test-tool` | the store's test tool | `content-addressed-store-testkit:tool` |
 | `box/` | the box | `test-testkit:box` |
-| `repo/` | the workspace of the request | `:request :workspace` |
+| `repo/` | the workspace of the request without the seed: its layers and the files of its root, and the toolchain declaration with the pins | `:request :workspace` and `:request :toolchains` |
 
 `callers` has two more, targets of this project: `caller/`, from `caller`, and `binding/`,
 from `ocaml-binding-test`, each with its `test` and the two streams of its run by the engine.

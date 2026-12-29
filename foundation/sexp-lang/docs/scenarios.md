@@ -15,7 +15,7 @@ with one that has none, and with what is no test. One environment, `host`:
 |---|---|---|
 | `walk/` | the test executable of the host, `test` | `sexp-lang:lang-walk`, a target of this project, which states `:executable :restorable` for it: it was `:internal`, and exported its two streams alone |
 | `box/` | the box | `test-testkit:box` |
-| `repo/` | the workspace of the request | `:request :workspace` |
+| `repo/` | the workspace of the request without the seed: its layers and the files of its root, and the toolchain declaration with the pins | `:request :workspace` and `:request :toolchains` |
 
 **The script built the target once for each case, through the engine**, with one module of
 the workspace replaced. The scenario starts the executable that the engine built for it, in

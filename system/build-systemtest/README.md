@@ -183,7 +183,7 @@ acceptance suite of `hlab-build`.
 
 - The test `distribution` covers the first four rows of the table and the
   [listing](#what-the-bundle-holds) of the five files in `moved`. The test `distribution-builds`
-  uses the [two contents of the request](../test-engine/docs/planning.md#what-the-request-gives)
+  uses the [contents of the request](../test-engine/docs/planning.md#what-the-request-gives)
   and the [inspector](../build-testkit/README.md#the-inspector) for the other rows.
   An environment has the toolchains of the host (TEST-ADR-0002, "Toolchains"), so the engine
   can build inside one.
@@ -213,7 +213,7 @@ One environment, `builds`:
 | Content | From |
 |---|---|
 | a root at `installed` | the candidate of the package `build-cli:hlab-build`: the engine that builds |
-| the workspace at `ws-1` and at `ws-2` | two contents `:request :workspace` that let the engine build from two different paths |
+| the workspace at `ws-1` and at `ws-2` | two contents `:request :workspace`, each with a content `:request :toolchains`, that let the engine build from two different paths |
 | `config` | the content `:request :build-config`: it locates the toolchains |
 | `ws-1/system/distribution-field/build.sexp` and `ws-1/system/distribution-field/main.ml` | the `files` target `build-systemtest:distribution-field`: a project whose one target, `program`, is an `ocaml-binary` **with** `:distribution :none`, on a line of its own, and its source |
 | `traces/README` | the `files` target `build-systemtest:traces`: one file, which is there so that the directory is |

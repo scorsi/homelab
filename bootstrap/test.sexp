@@ -1,9 +1,16 @@
 (ns test
   (:require [test.core :refer [defscenario]]))
 
+; What a scenario about the seed is given: the seed itself, the toolchain declaration, and the rest
+; of the workspace. It is asked by name alone.
+(def workspace-entries
+  [".gitignore" "AGENTS.md" "ORCHESTRATION.md" "README.md" "bootstrap" "foundation" "system"
+   "third-party" "toolchains.sexp"])
+
 (def host-environments
   {"host" [{:directory "box" :target "test-testkit:box"}
-           {:directory "repo" :request :workspace}
+           {:directory "repo" :request :workspace
+            :projects [] :entries workspace-entries :fixtures []}
            {:path "host-config" :request :build-config}]})
 
 (defscenario pins

@@ -35,7 +35,7 @@ One environment, `case`, the same for every scenario of groups 1, 2 and 4.
 | `box/` | [the box](../../test-testkit/docs/box.md): `box/box` | `test-testkit:box` |
 | `tracer/` | [the tracer](../../test-testkit/docs/tracer.md#in-an-environment): `tracer/tracer` | `test-testkit:tracer` |
 | `store-tool/cas-test-tool` | the store's test tool | `content-addressed-store-testkit:tool` |
-| `repo/` | the workspace of the request | `:request :workspace` |
+| `repo/` | the workspace of the request without the seed: its layers and the files of its root, and the toolchain declaration with the pins | `:request :workspace` and `:request :toolchains` |
 
 Group 3 adds an engine and the build configuration of the request: [its two
 environments](#what-the-group-adds).
