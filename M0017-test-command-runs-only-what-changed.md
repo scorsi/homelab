@@ -1,12 +1,12 @@
 ---
 id: M0017
 title: The test command, run on the workspace, runs again only what changed
-status: opened
+status: closed
 products: [TEST, BUILD, PACKAGE]
 adrs: [HOMELAB-ADR-0003, HOMELAB-ADR-0008, HOMELAB-ADR-0011, PACKAGE-ADR-0001, TEST-ADR-0001, TEST-ADR-0002]
 created: 2026-12-29
 opened: 2026-12-29
-closed:
+closed: 2026-12-29
 reference-revision: e5bdb5a8
 ---
 
@@ -584,6 +584,14 @@ The separate review determines which acceptance criteria are met; this entry rec
   Before closing, the owner's word is asked on criterion 13's second sentence and on the
   exception to criterion 4 for the eight store and language scenarios, which is the designer's
   finding and the orchestrator's reading rather than an owner decision.
+- **The closing**, 2026-12-29: « J'ai closed la milestone. Je suis ok avec tout. Je te laisse mettre tout au propre (commit milestone genre) et pousser. »
+  The owner closed the milestone on what it delivered, after the separate review. His word
+  answers the two points that the review left to him: the second sentence of criterion 13 is
+  taken with the limitation as written (a pass can rest on a file of the host that no key holds;
+  no scenario of `main` does so), and the exception to criterion 4 for the eight scenarios of
+  the store and of the language stands. The reference revision stays `e5bdb5a8`, which the
+  review judged; `main` holds two commits of documents after it (Evidence, "After the reference
+  revision").
 
 ## Known limitations
 
