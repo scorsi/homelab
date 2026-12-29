@@ -193,30 +193,29 @@ None identified.
 ## The log
 
 Every finding and proposal of the audit, and what became of it. **State as of 2026-12-29**: the
-corrections that M0017 makes are named by their unit, and their revisions are added here when
-they land. "Read" means that the designer of M0017 read the code cited; "compared" that the
+corrections that M0017 landed through `d1d69008` are named by revision. "Read" means that the
+designer of M0017 read the code cited; "compared" that the
 files were compared byte for byte; "not checked" that the claim is the audit's alone.
 
 ### Corrected or planned in M0017
 
 | Finding | Checked | State |
 |---|---|---|
-| 201 of the 205 scenario runs of the script carry the whole repository; 74 scenarios and 211 tests have a copy | read, on the declarations | **M0017**: a content names what it copies, then each scenario is narrowed (its criteria 12 to 14) |
+| 201 of the 205 scenario runs of the script carry the whole repository; 74 scenarios and 211 tests have a copy | read, on the declarations | **M0017**: explicit copies in `678babea`–`55e7ef16`; workspace scenarios narrowed in `c93fff46`–`b6d584ad`, and six by-name seed scenarios in `b5db9240`. Only `bootstrap:chain` stays wide (`d1d69008:bootstrap/tests/README.md:452-459`). |
 | The build configuration is given to 138 tests and its bytes were in no key | read | **M0017**, second landing: `2416f396`, with its vectors `06a91120` |
 | Six scenarios were asked by hand only, and nothing in a declaration said so | read | **M0017**, second landing: the field `:asked`, `3fa9bb27`; a run by name is never kept |
-| The suite `labels` reads `(defscenario ` at the start of a line as text: an indented scenario is evaluated and not counted (`37cd339d:system/test-testkit/src/labels/labels.ml:34`, `:49-53`) | read | **M0017**: the suite and the three lists go; a request without a label asks by evaluation |
-| A vector file emptied of its lines passes: `read_vectors` returns an empty list (`37cd339d:foundation/sexp-lang/tests/value_test.ml:1295-1304`); the audit lost 1,348 checks of 1,467 with status 0. The same hole in the package manager's corpus reader (`37cd339d:system/package-manager/tests/native_test.ml:52-57`), found while reading | read; the second not reproduced | **M0017, now**: each refuses a file that gives nothing, naming it |
-| The two negative controls of `boundary-real` accept a failure of any cause (`37cd339d:system/build-systemtest/tests/modules/case/boundary-real.sexp:107-122`) | read. Narrower than stated: both programs pass just before, and the product's refusal is asserted with its text in `ocaml-discovery` (`case/ocaml-discovery.sexp:234-246`) | **M0017, now**: each control also holds the words of the refusal |
-| The test host of the language, started as its guide says, visits a scenario namespace and fails to load it (`37cd339d:foundation/sexp-lang/tests/lang_test.ml:86-107`; `docs/library.md:578-586`) | read. A false red by hand: the six targets name their files | **M0017, now**: the host takes the files named `*-test.sexp` |
-| Explicit profiles of declaration: one shared map and `assoc`; by the audit 960 lines become 631 and the 69 evaluated records are equal | the form exists (`37cd339d:system/test-testkit/src/acceptance/contract.ml:248-249`) | **M0017, with the narrowing**: a commit of its own for each test file, proved by a request that is all hits on the same keys |
-| Copies finer than a project: two documents for `published-table`, two vector files for the package product's `vectors`, 24 specimens for `inspector`, ten pairs for `host-parameters` | read | **M0017, with the narrowing**: by a `files` target or a named fixture, where one does it |
-| `distribution` holds one test that reads no workspace and one that reads two, in one namespace (`37cd339d:system/build-systemtest/test.sexp:73-98`) | read | **M0017, with the narrowing**: split, the test in a namespace of its own |
-| Two `files` targets of the package product are named by nothing (`37cd339d:system/package-systemtest/build.sexp:31-42`) | read | **M0017, with the narrowing** |
-| `report` and `declaration` each get the six vector files of the runner, 6.3 MB of which one reads none (`37cd339d:system/test-runner/build.sexp:38-43`) | read | **M0017, at its end**: each names its own |
-| `tool/candidate` writes the node vectors a second time (`37cd339d:system/package-systemtest/tests/modules/case/tool.sexp:247-253`); `vectors` compares them byte for byte | read | **M0017, at its end**: removed; the check of the final line feed moves to `vectors` |
-| `absent?` of `build.case.test-stages` is used by nothing | read | **M0017, at its end**, with any other helper that the narrowing finds unused |
-| Stale texts: a record cited as proposed; the README of the test engine on `Test_plan` and `Test_request`; 45 scenarios where 47 copy | the first read | **M0017**: `84be16b3`, `37cd339d`; the README at its end; the count is in its Divergences |
-| The cost of each scenario with what it alone checks | — | **M0017, at its end**: promised to the owner, for him to prune |
+| The suite `labels` reads `(defscenario ` at the start of a line as text: an indented scenario is evaluated and not counted (`37cd339d:system/test-testkit/src/labels/labels.ml:34`, `:49-53`) | read | **M0017**: the script and three lists removed in `627dde61`, `gate-order` in `dcb930a2` and `checks labels` in `010b9706`; `7a212c4f` asks by evaluation when no label is supplied. |
+| An empty vector file left `sexp-lang:values` passing with fewer cases (`37cd339d:foundation/sexp-lang/tests/value_test.ml:1295-1304`); the audit lost 1,348 checks of 1,467 with status 0. The package manager's corpus already refused an empty file without naming it. | read and replayed | **M0017**: `b6d4324b` refuses empty vectors and names the offending file in both diagnostics. |
+| The two negative controls of `boundary-real` accept a failure of any cause (`37cd339d:system/build-systemtest/tests/modules/case/boundary-real.sexp:107-122`) | read and replayed; `ocaml-discovery` already asserted the product's refusal | **M0017**: `0092c1d7` makes both controls check the specific reason for failure. |
+| The test host of the language, started as its guide says, visits a scenario namespace and fails to load it (`37cd339d:foundation/sexp-lang/tests/lang_test.ml:86-107`; `docs/library.md:578-586`) | read and replayed; the six targets already named their files | **M0017**: `dfcb6839` limits the pure host to `*-test.sexp`. |
+| Explicit profiles of declaration: one shared map and `assoc`; by the audit 960 lines become 631 and the 69 evaluated records are equal | read; replayed with kept keys where the declaration is not itself copied | **M0017**: store `6635c29e`, language `a51e65a1`, package `95a21c70`, build `b6d584ad`, seed `d1d69008`. The build profile landed with its narrowing; the store's `source-replay` ran again because it copies its own `test.sexp`. |
+| Copies finer than a project for `published-table`, package `vectors`, `inspector` and `host-parameters` | read | **M0017**: `published-table` takes two files as artifacts (`c93fff46`); `host-parameters` takes a named fixture and module artifacts (`62c75b30`, `fdee1e8f`). Package `vectors` still copies `package-manager`, and `inspector` still copies `build-testkit` and `build-engine` (`10ed7eaa`, `b6d584ad`). |
+| Two package systemtest `files` targets are unused after narrowing (`37cd339d:system/package-systemtest/build.sexp:31-42`) | read | **M0017**: removed in `10ed7eaa`. |
+| `report` and `declaration` each get the six vector files of the runner, 6.3 MB of which one reads none (`37cd339d:system/test-runner/build.sexp:38-43`) | read | **M0017**: `8ba49117` gives each its own inputs. |
+| `tool/candidate` writes the node vectors a second time (`37cd339d:system/package-systemtest/tests/modules/case/tool.sexp:247-253`) | read | **M0017**: `10ed7eaa` removes the second write; `vectors` checks both files byte for byte, including the line counts and final line feed. |
+| `absent?` of `build.case.test-stages` is used by nothing; the former whole-copy helpers became redundant with narrowing | read | **M0017**: removed in `b6d584ad` and `10ed7eaa`. |
+| Stale texts: a record cited as proposed; the README of the test engine on `Test_plan` and `Test_request`; 45 scenarios where 47 copy | read | **M0017**: `84be16b3`, `37cd339d` and `8ba49117`; the count is corrected in M0017's Divergences. |
+| The cost of each scenario with what it alone checks | see the measurements below | **M0017**: the timing table is in `cbdce366:M0017-test-command-runs-only-what-changed.md:420-429`. |
 
 ### Held by M0018, to read when it opens
 
@@ -256,7 +255,28 @@ of that entry.
 | In the package product's fault matrices, each repetition starts the box to ask for a root that it already knows | not checked | 6, after the measure |
 | `check-build` builds the set of the asked keys once for each hit | not checked | 6 |
 | Follow apart the planning, the files and bytes materialized, the programs started and the bodies | — | 6 |
-| Runs in parallel | — | 6, after a decision |
+
+- **A copy computed from what a project's build files declare** remains out of scope in M0017.
+  At `94051ef1`, editing a store scenario namespace reran 27 runs (26 through whole-project copies);
+  editing `package-manager`'s README reran 36; an engine source comment reran 148 of 194 with every artifact unchanged.
+- **Runs in parallel**, the M0017 orchestrator's opinion, for step 6 after a decision: at `94051ef1`,
+  a request without a label on a new pass index took 19 min 37 s for 194 runs, then about 7 s for 194 hits.
+  The engine edit reran 149 of 194, the store edit 180 and the build configuration limit change 117.
+- **Work-directory checks during a request**: another process's changes can go unnoticed during
+  stale-run cleanup, staging and output writes, checks of hidden configuration files, and use of paths
+  by child commands (`cbdce366:M0017-test-command-runs-only-what-changed.md:330-341`).
+- **`test-testkit:host-units`** can fail if it never sees the process-listing race it waits for.
+  Seen once under load at `fadf5f8d:system/test-testkit/tests/host_test.ml:269-289`; a repeat passed.
+- **Splits that would help**: separating `inspector-vectors` would make an engine edit rerun one
+  `inspector` test instead of all sixteen (`d1d69008:system/build-systemtest/test.sexp:123-146`).
+  `distribution` and the `repository` tests of `summarize` and `data-files` also share copies with tests that need less.
+- **The `consumers` copy** includes four test product projects to reach one public target,
+  `test-cli:runner` (`94051ef1:system/build-systemtest/test.sexp:388-399`, `:system/build-systemtest/docs/cases.md:961-973`).
+- **Scratch-dependent keys**: a different resolved scratch path changes the bytes of a Rust tool and
+  reruns scenarios that hold it; byte-identical artifacts can still hit (`dad48ab6:system/test-cli/docs/cli.md:556-569`).
+- **What each scenario costs** on the loaded host, with preparation included
+  (`cbdce366:M0017-test-command-runs-only-what-changed.md:420-429`): `handoff` 501 s, `live-mmap` 399 s,
+  `read-only-toolchains` 310 s, store `callers` 301 s, `crate-chain` 154 s, `boundary-real` 139 s, `toolchains` 129 s.
 
 ### Not taken
 

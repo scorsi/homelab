@@ -291,6 +291,39 @@ Install `hlab-test`. Run it in the workspace; run it again; edit one fixture and
   `dad48ab6` changed three documents. There were no additional manual builds or suites for the
   judgement of this revision, which changes one test file and two documents.
 
+- **The criteria replayed on kept indexes**: three independent sessions of `gpt-6.2-sol`, none
+  of which wrote the code, ran the installed `hlab-test` from `installed/2` on `94051ef1` on
+  `shosai` (NixOS, Linux 6.18.66, x86-64). Each started in its own clean checkout with its own
+  work directory and a copy of the fourth advance's pass index; they shared the store, action
+  index and scratch. They ran `hlab-test run --config FILE`, adding a label only for criterion 13.
+  Each baseline gave 194 hits. After reverting each unlabeled edit, all 194 hit again with the
+  baseline's keys; the two labeled restorations each gave the one requested hit on its baseline key.
+
+  | Criterion | Edit | Status | Ran again | Hits | Why those runs ran again |
+  |---|---|---:|---:|---:|---|
+  | 4a | Add a comment to `nested`'s Rust fixture | 0 | 1 | 193 | Only `nested` copies the fixture. |
+  | 4b | Add a comment to `build.case.nested` | 0 | 1 | 193 | Only `nested` loads the namespace. |
+  | 4c | Add a comment to `package.case.install-refusals` | 0 | 4 | 190 | Only `install-refusals` loads the namespace; all four of its tests reran. |
+  | 4d | Add a comment to the store's `published-table` namespace | 0 | 27 | 167 | One run loads the namespace; 26, including `handoff`, copy the store project whole. |
+  | 12a | Add a comment to the engine's native `classification` test source | 0 | 1 | 193 | Only `consumers` copies `test-engine`; no scenario places the native test artifact, and `handoff` hit. |
+  | 12b | Edit the root `README.md` | 0 | 0 | 194 | No run asked with the workspace copies or builds from it. |
+  | 12c | Edit `package-manager/README.md` | 0 | 36 | 158 | Nine package scenarios copy `package-manager` whole. |
+  | 13a | Omit `nested`'s named fixture | 1 | 1 | 0 | Only `nested` was asked; its overlay failed because the fixture was absent. |
+  | 13b | Omit the `package-manager` copy from `vectors` | 1 | 1 | 0 | Only `package-systemtest:vectors` was asked; reading the missing vectors failed. |
+  | 5a | Change an internal engine error string | 0 | 149 | 45 | 117 hold both the changed source and rebuilt engine artifacts or packages, 31 the source alone, one the artifacts and package alone. |
+  | 5b | Edit only a comment in the same engine source | 0 | 148 | 46 | Only source copies changed; all artifact, package and candidate references matched the baseline. |
+  | 11, engine | Let `affected` accept an unknown product | 1 | 149 | 45 | Same input groups as 5a; only `build-systemtest:affected-summary`, test `products`, row `absent`, failed. |
+  | 6 | Change one evaluation limit in the build configuration | 0 | 117 | 77 | Exactly the runs given that file reran: 108 build and nine package runs. |
+  | 11, package manager | Accept an unprefixed command in a decoded package node | 1 | 44 | 150 | All 44 package runs place the changed package tool; `install-refusals` failed in `invalid-node`, row `prefix`. |
+  | 11, store | Skip character devices instead of refusing their import | 1 | 180 | 14 | 178 place the changed store tool and two more copy the store project; `special-files` failed at `rejects-character-device`. |
+
+  The declared inputs are in `94051ef1:system/build-systemtest/test.sexp`,
+  `94051ef1:system/package-systemtest/test.sexp` and `94051ef1:foundation/content-addressed-store/test.sexp`.
+  The planted defects and all edits were discarded; none is kept as a test. Criterion 11 still
+  needs a run from nothing on the reference revision: new store, action index and pass index.
+  For criterion 14, all seven seed scenarios still named the layers at `94051ef1:bootstrap/test.sexp:4-62`;
+  the fifth advance narrowed six (`b5db9240`), leaving `bootstrap:chain` as listed under Divergences.
+
 The separate review determines which acceptance criteria are met; this entry records the evidence.
 
 ## Divergences
