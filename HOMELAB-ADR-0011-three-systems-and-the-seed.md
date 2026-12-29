@@ -43,9 +43,9 @@ related: [HOMELAB-ADR-0005, HOMELAB-ADR-0006, HOMELAB-ADR-0008, HOMELAB-ADR-0009
   engine when no build engine can be used. It fetches by itself the archives that seeding needs,
   and those alone, reading their pins as plain data: one file for a pin, the one that the package
   system updates. It builds nothing else, updates nothing and tests nothing.
-- **The seed is outside the test path.** No test, scenario or acceptance criterion starts from
-  the seed, goes through it or judges what it made. A revision is built by an installed build
-  engine, named explicitly, or after a seed when none can build it.
+- **The seed is outside the test path.** No test, scenario or criterion starts from it, goes
+  through it or judges what it made. A revision is built by an installed build engine, named
+  explicitly, or after a seed when none can build it.
 - **What says that a revision is good is `hlab-test`, run on it**; what says that a milestone is
   complete is the review of its entry (HOMELAB-ADR-0008). Nothing else judges either.
 - **A check of a product is a scenario.** Written natively, and no more: the unit tests of code
@@ -65,7 +65,6 @@ related: [HOMELAB-ADR-0005, HOMELAB-ADR-0006, HOMELAB-ADR-0008, HOMELAB-ADR-0009
 
 ## Consequences
 
-- A seed is exercised rarely: it may be found broken when needed, and is repaired then.
 - A key that lacks an input turns a kept pass into a wrong one: each input is in the key, or the
   pass is not kept. A run from nothing is an act for a doubt, not the routine.
 - Trust in the chain of engines rests on a scenario, an engine that builds itself to the same
@@ -82,6 +81,5 @@ related: [HOMELAB-ADR-0005, HOMELAB-ADR-0006, HOMELAB-ADR-0008, HOMELAB-ADR-0009
   held before: the runs that depend on it are made again.
 - A review finds no assertion and no start of a test outside the test command, and no start of a
   file of `bootstrap/` in what tests a revision.
-- Each pin is one file set; a change of it by the package system is what the seed then fetches.
-- A scenario asked by name, when the seed changes or is to be used, shows that the engine it
-  gives builds the build engine of its revision.
+- Each pin is one set of files: what the package system changes is what the seed then fetches.
+  The handoff of the seed is checked as HOMELAB-ADR-0006 says.
