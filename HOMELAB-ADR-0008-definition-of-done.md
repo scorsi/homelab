@@ -37,8 +37,11 @@ A milestone is done when its entry links to:
 9. a **reference revision or tag**;
 10. its **known limitations**.
 
-Each milestone adds its own acceptance criteria on top of this list. When an agent did the work, a
-separate review checks the evidence before the owner closes the milestone.
+Each milestone adds its own acceptance criteria on top of this list.
+
+**Two things say that it is done, and nothing else**: the test command, run on the reference
+revision, passes (HOMELAB-ADR-0011); and a review separate from the work finds the entry complete
+against this list, before the owner closes the milestone.
 
 ## Rejected alternatives
 

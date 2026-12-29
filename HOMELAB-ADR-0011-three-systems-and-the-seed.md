@@ -46,6 +46,8 @@ related: [HOMELAB-ADR-0005, HOMELAB-ADR-0006, HOMELAB-ADR-0008, HOMELAB-ADR-0009
 - **The seed is outside the test path.** No test, scenario or acceptance criterion starts from
   the seed, goes through it or judges what it made. A revision is built by an installed build
   engine, named explicitly, or after a seed when none can build it.
+- **What says that a revision is good is `hlab-test`, run on it**; what says that a milestone is
+  complete is the review of its entry (HOMELAB-ADR-0008). Nothing else judges either.
 - **A check of a product is a scenario.** Written natively, and no more: the unit tests of code
   in its own language; what tests the common language itself, its native test targets and the
   corpora that they read; and the test system's judgment of itself from outside, which a
