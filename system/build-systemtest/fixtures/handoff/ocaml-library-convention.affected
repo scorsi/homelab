@@ -9,14 +9,6 @@ affected build-rules-ocaml:library
 affected build-rules-rust:library
 affected content-addressed-store:ocaml-binding
 affected content-addressed-store:ocaml-binding-test
-affected package-cli:hlab-package
-affected package-manager:artifact-report
-affected package-manager:candidate-plan
-affected package-manager:host
-affected package-manager:installation
-affected package-manager:library
-affected package-manager:native
-affected package-manager:node-formats
 affected sexp-lang:core-order
 affected sexp-lang:eval
 affected sexp-lang:host

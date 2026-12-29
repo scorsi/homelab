@@ -15,8 +15,8 @@ gains one `defscenario` for it, with the deadline that its builds need and the r
 
 ## What a case is given
 
-One environment, `case`, the same for every scenario of this document. `test.sexp` has it as
-one definition that each scenario names.
+One environment, `case`. Its contents are the same for every scenario of this document but
+the copy of the workspace, **which each scenario states for itself**.
 
 | At | Content | From |
 |---|---|---|
@@ -24,22 +24,16 @@ one definition that each scenario names.
 | `box/` | [the box](../../test-testkit/docs/box.md): `box/box` | `test-testkit:box` |
 | `tools/` | [the inspector](../../build-testkit/README.md#the-inspector): `tools/inspector` | `build-testkit:inspector` |
 | `store-tool/cas-test-tool` | the store's test tool | `content-addressed-store-testkit:tool` |
-| `repo/` | the workspace of the request without the seed: its layers and the files of its root, and the toolchain declaration with the pins | `:request :workspace` and `:request :toolchains` |
+| `repo/` | what the scenario reads of the workspace of the request | `:request :workspace`, with [the lists of the scenario](#what-a-case-copies) |
 | `host-config` | the build configuration of the request | `:request :build-config` |
 
 - **The engine is the one that the request built**, not an installed one: these are cases of
   the command. What an installed engine does is
   [`installed-evaluates`](../README.md#installed-evaluates).
-- **`repo/` gives three things**: the fixtures, under
-  `repo/system/build-systemtest/fixtures/acceptance/`; the language library and the
-  vocabulary projects, which a fixture workspace names by their absolute paths; and, for the
-  cases that build the repository itself, the workspace.
-- **`host-config` gives two**: the root of the pinned Rust toolchain, the value of its line
-  `toolchain-root rust`, called `RUN` below; and the `PATH` of an action, the value of its
-  line `environment PATH`.
-- **A run of these scenarios is made again when any file of `repo/` changes**: the copy is an
-  input, with the toolchain declaration and the pins. The rest of `bootstrap/` is no part of
-  it. They are not scenarios of a loop of edits.
+- **`host-config` gives two things**: the root of the pinned Rust toolchain, the value of its
+  line `toolchain-root rust`, called `RUN` below; and the `PATH` of an action, the value of its
+  line `environment PATH`. **Its bytes are in the key of every run of these scenarios**: a
+  change of one line of the build configuration of the host runs them all again.
 - **No command is a line of `/bin/sh`.** A command is `built/hlab-build`, a verb of the box
   or of the inspector, the store's test tool, a program that a build restored, or the pinned
   compiler by its path. A test asks the box for the root of its environment once, and writes
@@ -51,6 +45,63 @@ one definition that each scenario names.
   and a scenario fails at its first step instead. A work directory is chosen of those
   bytes; [the rule of markers](#three-rules) is of the letters and the words that a root of
   those bytes can hold.
+
+### What a case copies
+
+**A scenario copies what it reads of the workspace, and states it**
+([what a copy names](../../test-engine/docs/test-files.md#what-a-copy-names)): of the files of
+the repository, the key of its runs holds those of its copy, those of its closure and those
+that its artifacts were built from. It is run again when one of them changes, and when the
+build configuration of the host does, and for no other change of the repository. **A file
+that a test reads and that its scenario did not name is not in `repo/`**: the test fails
+there, in the words of its row.
+
+`test.sexp` has one definition for each list that several scenarios share, which each names;
+no scenario has a list that it did not state.
+
+| Definition | Names | For |
+|---|---|---|
+| `vocabulary` | the projects `sexp-lang`, `build-engine`, `build-rules-c`, `build-rules-ocaml` and `build-rules-rust` | a fixture workspace, which names the language library and the vocabulary projects by their absolute paths under `repo/`: [`:namespaces :fixture`](#the-support-namespace) |
+| `with-store` | `vocabulary` and `content-addressed-store` | a case whose workspace is `repo/`: `build-engine` links the store, and [the whole graph of a workspace is resolved](#the-whole-graph) |
+| `pinned` | no name: the content `{:directory "repo" :request :toolchains}`, [the catalog and the pins of the workspace](../../test-engine/docs/test-files.md#the-toolchains-of-a-workspace) | a build with the pinned toolchains: the engine holds each root to those pins (TEST-ADR-0002, "Toolchains"). It is a content beside the copy, not a list of it |
+| `build-system` | the eight projects that the engine is and is built from, each by its name: `build-cli`, `build-engine`, `build-rules-c`, `build-rules-ocaml`, `build-rules-rust`, `sexp-lang`, `content-addressed-store`, `content-addressed-store-testkit` | [`handoff`](#handoff), whose subject is the build system building itself. **No scenario of this document names a layer, and none names every project** |
+
+- **No scenario of this document names the entry `bootstrap`**: of it a case has the pins, by
+  `pinned`, and nothing else. [The seed is in no
+  copy](../../test-engine/docs/test-files.md#the-seed-is-in-no-copy) of a scenario that is
+  asked with the workspace. The name `bootstrap` that `consumers` gives the engine as an
+  outside consumer is a name, and reads nothing.
+- **A fixture is named by its name**: `:fixtures ["producer"]` is
+  `system/build-systemtest/fixtures/producer/` in `repo/`, whole. The support's `add-fixture`
+  overlays it from there. A scenario names the fixtures that its tests overlay, and no other:
+  an edit of one fixture runs again the scenarios that name it, and no other: no scenario of
+  this document copies this project whole.
+- **A case behind [the stand-in toolchain](#the-stand-in-toolchain) names neither catalog
+  nor pins**: it has no content `pinned`, and writes its own catalog, and its own pin where
+  it has one. One that starts the pinned compiler as an oracle, by its path in `RUN`, reads
+  nothing of the workspace for it.
+- **A case that reads a file of another project names that project**: the vectors of the
+  engine, `system/build-engine/tests/vectors/`, come with `build-engine`.
+- <a id="the-whole-graph"></a>**The engine resolves the graph of the whole workspace before it
+  builds, plans or answers anything**: a target of a copy that links a project which the copy
+  lacks is refused, `error graph LABEL: unknown project NAME in NAME:TARGET`, whatever was
+  asked. So a copy that is a workspace holds every project that a build file of it links. An
+  evaluation and `describe` resolve no graph.
+- <a id="no-more-than-it-needs"></a>**A scenario copies no more than it needs, so that it
+  runs only when it must** (the owner, 2026-12-29). A case whose workspace is `repo/` names
+  the projects that it reads: a workspace that holds the projects of a build, and those that
+  their build files require, is evaluated and built as the whole is.
+- **No scenario copies the whole of the repository**, and none copies this project whole: a
+  case of this document that is written or edited, and a fixture of a case, are inputs of
+  the scenarios that hold them and of no other.
+- **What still runs a scenario again without need**: a file of a project that it names and
+  that it does not read: a document, a README, and, in `content-addressed-store` and
+  `sexp-lang`, which have both code and scenarios, their test file, their scenario namespaces
+  and their fixtures. The unit of a copy is the project; a copy of what the build files of a
+  project declare, and no more, is a selection that the test command would compute from the
+  build graph, which is not made.
+- The section of each case has a line **Copies**, with its lists: it is what a reviewer holds
+  the `defscenario` to.
 
 <a id="three-rules"></a>**Three rules of every case**, each learned from a scenario that
 passed and was wrong, or failed and was right:
@@ -231,6 +282,9 @@ crate `bad_x`, and has the form of the case on line 6; and `x.rs`.
 
 ### `neighbours`
 
+**Copies**: `with-store`: the workspace that it evaluates is `repo/`, and the store's build
+file is the one that it reads and plants beside. No catalog: an evaluation reads none.
+
 The workspace is `repo/` itself, with `:namespaces :workspace`; `S` is
 `repo/foundation/content-addressed-store`. One test.
 
@@ -242,6 +296,8 @@ The workspace is `repo/` itself, with `:namespaces :workspace`; `S` is
 
 ### `manifest-name`
 
+**Copies**: `vocabulary`, for its fixture workspace.
+
 An empty workspace. One test.
 
 | Step | Does | Shows |
@@ -251,6 +307,8 @@ An empty workspace. One test.
 | `selected` | Copies `BUILD` to `build.sexp`; `plan p:old` | status 0; the plan has an action for `p:old`: a file named `BUILD` is an input like another |
 
 ### `manifest-kind`
+
+**Copies**: `vocabulary`, for its fixture workspace; the fixture `producer`.
 
 The fixture `producer`. Three tests, `symlink`, `directory` and `fifo`:
 `ws/foundation/bad/build.sexp` is a link to `../chain/build.sexp`, a directory, or a named
@@ -267,6 +325,9 @@ A pipe that the engine opened would hold it: the test's timeout is what ends tha
 
 ### `nested`
 
+**Copies**: `vocabulary`, for its fixture workspace; the fixture `nested`, which holds the
+two trees.
+
 The fixture `nested/base`. `head/` is a copy of `ws/` with the fixture `nested/head-overlay`
 over it, its `build.sexp.in` renamed. One test.
 
@@ -277,6 +338,8 @@ over it, its `build.sexp.in` renamed. One test.
 | `after` | Writes `ws/foundation/p/lib/added.rs`; `evaluate` to `after.bundle`; `plan p:lib` | **the same bundle and another key**: a glob is declared as a pattern and resolved when planned; the plan has its action |
 
 ### `limits`
+
+**Copies**: `vocabulary`, for its fixture workspace.
 
 An empty workspace with the project `bad`, line 6 empty unless said. Four tests.
 
@@ -295,6 +358,8 @@ tested, and nothing else shows the bound of the read today**: the native tests o
 `build-engine:host` pass with a read that is not bounded.
 
 ### `language`
+
+**Copies**: `vocabulary`, for its fixture workspace.
 
 An empty workspace with the project `bad`. Five tests; `FILE` is
 `ROOT/NAME/ws/foundation/bad/build.sexp`, and "both diagnostics" are that of the build and
@@ -315,6 +380,8 @@ count](#what-every-build-is-held-to). `TARGET` is `x86_64-unknown-linux-gnu`.
 
 ### `links`
 
+**Copies**: `vocabulary`, for its fixture workspace.
+
 An empty workspace with a project `l`: a target `dep` of the rule `DEP`, and a target `user`
 of the rule `USER` that links it. Each pair in a case of its own. Two tests.
 
@@ -324,6 +391,8 @@ of the rule `USER` that links it. Each pair in a case of its own. Two tests.
 | `allowed` | `rust-library` by `rust-binary`; `rust-staticlib` by `rust-binary`; `rust-library` by `rust-staticlib`; `rust-library` by `rust-library` | status 0 |
 
 ### `store-create`
+
+**Copies**: `vocabulary`, for its fixture workspace; the fixture `producer`.
 
 The fixture `producer`; no store is created by the test before the step that says so. One
 test.
@@ -338,6 +407,8 @@ test.
 
 ### `producer`
 
+**Copies**: `vocabulary`, for its fixture workspace; the fixture `producer`.
+
 The fixture `producer`; every build asks for `chain:app`, `chain:gen` and `chain:other`. One
 test.
 
@@ -351,6 +422,8 @@ test.
 
 ### `failure`
 
+**Copies**: `vocabulary`, for its fixture workspace; the fixture `failing`.
+
 The fixture `failing`; the build asks for `f:app` and `f:good`. Two tests.
 
 | Test | Does | Shows |
@@ -359,6 +432,8 @@ The fixture `failing`; the build asks for `f:app` and `f:good`. Two tests.
 | `signalled-tool` | The plan of the launcher has `when-argument --crate-name=f_bad`, `say about to terminate`, `signal SIGTERM`, `end`. A build | status 1; `f:bad` failed; `skipped f:app`; `f:good` executed; standard error holds `error execution f:bad: terminated by signal SIGTERM (15)\n` and `\nabout to terminate\n`, the two `\n` being a backslash and an `n`, as a diagnostic writes a line feed |
 
 ### `test-stages`
+
+**Copies**: `vocabulary`, for its fixture workspace; the fixture `test-stages`.
 
 The fixture `test-stages`; `P` is `ws/foundation/staged`, and every build asks for
 `staged:check`. One test.
@@ -381,6 +456,8 @@ The fixture `test-stages`; `P` is `ws/foundation/staged`, and every build asks f
   started twice leaves the same captures.
 
 ### `crash`
+
+**Copies**: `vocabulary`, for its fixture workspace; the fixture `producer`.
 
 The fixture `producer`. Three tests, `written`, `synced` and `renamed`: the step of [the
 publication of an index entry](../../build-engine/docs/formats.md#index-directory) after
@@ -466,6 +543,8 @@ directory.
 
 ### `write-paths`
 
+**Copies**: `vocabulary`, for its fixture workspace; the fixture `producer`.
+
 The fixture `producer`. A build `seed` of `chain:gen`, status 0, gives a store and an index
 with something in them. Each layout below is a directory `P` of its own with `P/traces/`;
 unless the layout says otherwise the command is given `P/store`, `P/index`, `P/scratch`,
@@ -534,6 +613,8 @@ the one reported.
 | `artifacts` | `artifacts --consumer chain --emit P/index-report --trace P/traces/artifacts chain:gen` | status 0; the report and the trace are not empty |
 
 ### `scratch`
+
+**Copies**: `vocabulary`, for its fixture workspace; the fixture `producer`.
 
 The fixture `producer`. Five tests.
 
@@ -620,6 +701,8 @@ write DIR/release ""
 
 ### `live`
 
+**Copies**: `vocabulary`, for its fixture workspace; the fixture `producer`.
+
 The fixture `producer`; the builds ask for `chain:app` and `chain:other`. Two tests. **A
 build that is rejected leaves nothing under its output, an empty directory included**, by
 [the list of it](#what-the-group-adds): the script passed with an empty `chain/` there.
@@ -630,6 +713,9 @@ build that is rejected leaves nothing under its output, an empty directory inclu
 | `coverage-lost` | Build `b1` with `--test-fault watch-loss-after-request=1`, then `b2` | `b1`: status 1; `watch-coverage-lost`; `chain:gen` rejected. `b2`: status 0, with the rejected key requested |
 
 ### `live-mmap`
+
+**Copies**: `vocabulary`, for its fixture workspace; the fixture `mmap-write.rs`, the
+program that writes.
 
 An empty workspace with a project `p`: a `rust-binary` `app` of `main.rs`, which prints `O`.
 `waiting-toolchain`, which is the toolchain of every build of the case. The test compiles
@@ -680,6 +766,8 @@ the key of the first bundle, as in `edited`; and, the first bundle copied back, 
 
 ### `blocked-report`
 
+**Copies**: `vocabulary`, for its fixture workspace; the fixture `producer`.
+
 The fixture `producer`; `waiting-toolchain`, the toolchain of the case. `plan chain:other`
 gives the key `K`; `ENTRY` is `DIR/index/entries/HH/K`. Two tests, each one command, in which
 the build of `chain:other` is `start-blocked DIR/b1`: **its standard output is full**.
@@ -695,6 +783,8 @@ the output.
 
 ### `index-size`
 
+**Copies**: `vocabulary`, for its fixture workspace; the fixture `producer`.
+
 The fixture `producer`. One test.
 
 | Step | Does | Shows |
@@ -704,6 +794,8 @@ The fixture `producer`. One test.
 | `symlink` | Removes the entry; `link DIR/valid ENTRY`; a build | status 1; `error index-corrupt ENTRY:`; no request: a link to the right bytes is no entry |
 
 ### `directory-listing-errors`
+
+**Copies**: `vocabulary`, for its fixture workspace; the fixture `producer`.
 
 The fixture `producer`, with the tracer. `ws/foundation/chain` gains `extra/value.txt`, and
 its `chain:other` the source `(glob "extra/**")`. A **trial** is a directory `T` with a new
@@ -791,6 +883,9 @@ count](#what-every-build-is-held-to).
 
 ### `store`
 
+**Copies**: `with-store`: `repo/` is the workspace, and the store what it builds; `pinned`,
+for the compiler.
+
 `pinned-toolchains` with `rust`. Every build asks for `content-addressed-store:archive` and
 `content-addressed-store:test`. One test.
 
@@ -808,6 +903,9 @@ count](#what-every-build-is-held-to).
 | `index-corrupt` | Writes `garbage` in the entry of the archive's key; build `b7` | **the entry was a file at `INDEX/entries/HH/KEY`** before it is written, a row of its own: an entry that is elsewhere fails here, with these words, and not in a helper; status 1; `index-corrupt`; no request |
 
 ### `c-abi`
+
+**Copies**: `with-store`: `repo/` is the workspace, and the store what it builds; `pinned`,
+for the two compilers.
 
 One test. `pinned-toolchains` with `rust` and `c`, and no OCaml root. `L` is the line of
 `(c-test` in `S/build.sexp`. What the store's own `verify.sh` did with the caller after its
@@ -830,6 +928,9 @@ load of 12 to 15, with a build of 34 s.
 
 ### `store-layout`
 
+**Copies**: `with-store`: `repo/` is the workspace, and the store what it builds; `pinned`,
+for the compiler.
+
 `pinned-toolchains` with `rust`; every build asks for `content-addressed-store:archive`. One
 test.
 
@@ -839,6 +940,10 @@ test.
 | `broken` | Renames `STORE/objects/blob` away; a build | status 1; no request; standard output is empty: no hit is reported; a line of standard error starts with `error execution open store: store directory ` and holds `/objects/blob:` |
 
 ### `exports`
+
+**Copies**: `with-store`: `repo/` is the workspace, and the header and the archive are the
+store's; `pinned`: the catalog, which it moves away and back, and the pins, for the plans of
+the archive.
 
 `pinned-toolchains` with `rust`. `H` is `S/include/hlab-cas.h`; the labels are
 `content-addressed-store:header` and `content-addressed-store:archive`. One test.
@@ -854,6 +959,10 @@ test.
 | `product-only` | It gets `^{:export :product}`; the plan again | status 1; the line `error graph header-consumer:main: dependency content-addressed-store:header has product visibility (content-addressed-store, not header-consumer)` |
 
 ### `consumers`
+
+**Copies**: `with-store`, the projects of the consumer and of three of the labels;
+`test-cli`, for `test-cli:runner`, and `test-engine`, `test-runner` and
+`test-backend-process`, which it links.
 
 One test, on `repo/`, with no toolchain: [who asks](../../build-cli/docs/cli.md#the-consumer-check)
 decides what `artifacts` refuses, before any action. **The configuration is the case's
@@ -881,6 +990,9 @@ asked for their runner as a consumer of the system, and as one outside.
 
 ### `read-only-toolchains`
 
+**Copies**: `with-store`, for `sexp-lang:eval` and what the tool links, and
+`content-addressed-store-testkit`, whose `tool` it builds; `pinned`, for the two compilers.
+
 `pinned-toolchains` with `rust` and `ocaml`. One test.
 
 | Step | Does | Shows |
@@ -893,6 +1005,10 @@ The script mounted the root read-only itself, in a namespace. An environment doe
 every scenario; this one says so and builds the two links.
 
 ### `describe`
+
+**Copies**: `vocabulary`, which is what it describes, with the reference in `build-engine`;
+and `build-cli`, whose build file it breaks. No catalog: it writes the one that must not be
+read.
 
 The workspace is `repo/`; the configuration has no `toolchain-root`; no store. `B` is
 `repo/system/build-engine/docs/build-files.md`. Four tests.
@@ -946,7 +1062,14 @@ an empty standard output.
 
 ### `evaluate-effects`
 
-With the tracer. The workspace is `repo/`; no store. Each command is traced with the calls
+**Copies**: `with-store`: the three files that it asks to be opened are of
+`content-addressed-store`, `sexp-lang` and `build-engine`. No catalog of the repository: the
+test writes its own.
+
+With the tracer. The workspace is `repo/`; no store. **The test first writes two sentinels in
+it**, `toolchains.sexp`, which is no catalog, and `bootstrap/pins/sentinel/MANIFEST.sha256`,
+which is no pin: the judge sees the openings that succeed, so that a file must be there for its
+opening to be found. Each command is traced with the calls
 `open`, `openat`, `openat2`, `creat`, `execve`, `execveat`, `clone`, `clone3`, `fork` and
 `vfork`. One test.
 
@@ -984,6 +1107,8 @@ which needs `sh` and `realpath` of the `PATH` of `host-config`.
 | `judge` | The trace of `evaluate` with one opening more: of `repo/unrelated.txt`, then of `ROOT/NAME/unrelated.txt`. **And the trace of `affected` without the opening of its head summary**, the `enter` line and the `exit` line of the opening that succeeded | the judge names each of the two openings; and the file that was given and not opened |
 
 ### `reader-limits`
+
+**Copies**: `vocabulary`, for its fixture workspace.
 
 An empty workspace; no store; with the tracer. The files are written with `write-bytes` and
 `append-bytes`. One test.
@@ -1115,6 +1240,8 @@ file of the case, and every payload a link into `RUN`:
 
 ### `products`
 
+**Copies**: `vocabulary`, for its fixture workspace; the fixture `products`.
+
 The fixture `products`; the stand-in toolchain. Two tests.
 
 **`selection`**, one case:
@@ -1160,6 +1287,9 @@ the text to the end of the line: two targets have the edge, and which is named f
 not of this document.
 
 ### `crate-chain`
+
+**Copies**: `vocabulary`, for its fixture workspaces; the fixtures `crate-chain` and
+`native-link-order`.
 
 The stand-in toolchain; `TARGET` as in group 2. Three tests. An oracle directory, `O`, is
 `DIR/oracle`: the sources of the project, and, under `O/_outputs/`, what the independent
@@ -1207,6 +1337,9 @@ fails the step that needs it, in that step's words.
 
 ### `toolchain-scope`
 
+**Copies**: `vocabulary`, for its fixture workspace; the fixtures `producer` and
+`toolchains`.
+
 The fixtures `producer` and `toolchains`, one over the other; the stand-in toolchain, whose
 catalog gains a second toolchain, `c`, with the fields of `rust`: the same launcher and the
 same members. The configuration names a root for `rust` alone. One test.
@@ -1217,6 +1350,9 @@ same members. The configuration names a root for `rust` alone. One test.
 | `one-tool` | `plan` of `chain:other`; build of `chain:other` | status 0, twice; one request; the key of the plan is the key executed: **a root is asked for the toolchains of what is covered, and no other** |
 
 ### `toolchains`
+
+**Copies**: `vocabulary`, for its fixture workspace; the fixture `toolchains`; `pinned`,
+which the support copies into that workspace.
 
 The fixture `toolchains`: `p:app`, a Rust binary, and `p:control`, a C test.
 [`private-rust-root`](#a-root-of-the-rust-toolchain-that-a-case-may-change); every plan
@@ -1257,6 +1393,8 @@ a mapping, which raises none: that row is the one of the second measurement.
 
 ### `catalog-errors`
 
+**Copies**: `vocabulary`, for its fixture workspace; the fixture `producer`.
+
 The fixture `producer`; the stand-in toolchain; `CATALOG` is `ws/toolchains.sexp` and `T`
 is `:toolchain` of the case. Two tests.
 
@@ -1290,6 +1428,9 @@ becomes `another-target`, and the plan again.
 | it is the platform of the action, and an argument of the compiler | `inspector action` of the second `compile.action` prints `platform "another-target"`, and one argument of its step that is one atom, the literal `--target=another-target` |
 
 ### `common-language`
+
+**Copies**: `vocabulary`, for its fixture workspaces, `sexp-lang` being also what `imports`
+copies; the fixtures `producer` and `crate-chain`.
 
 Nine tests, each a part of the script's case; "refused whole" is [a build that is refused
 whole](#a-build-that-is-refused-whole), asked for `chain:other` unless said. Where a row
@@ -1416,6 +1557,10 @@ flags [])`, `end`.
 
 ### `summarize`
 
+**Copies**: `with-store`: `repository` summarizes `repo/`, in which the store has targets of
+the four backends, the archive that `control` names among them; the fixture `crate-chain`,
+for the others. No catalog: a summary reads none.
+
 No store and no compiler. Five tests. A summary is compared with another by its bytes,
 `same-bytes?`, or by its entries, [`changed`, `declared` and
 `closure`](#what-the-group-adds-2); what `affected` prints is compared with what those
@@ -1487,6 +1632,9 @@ public.
 | `control` | the comparison of `declarations`, given the lines of the bundle with one field of `content-addressed-store:archive` taken out | it names that label |
 
 ### `affected-summary`
+
+**Copies**: `vocabulary`, for its fixture workspaces; the fixtures `crate-chain` and
+`producer`.
 
 Seven tests. **A comparison of summaries** is `affected --base-summary A --head-summary B`
 and no other option, started by `engine`: an empty environment, no configuration, no
@@ -1580,11 +1728,17 @@ comparison.
 
 ### `artifacts`
 
+**Copies**: `with-store` and `build-testkit`, whose `witness` `distribution` builds in
+`repo/`; `pinned`, for its compiler.
+
 Three tests. A report is read by `report` of the support; a row gives its lines.
 
 **`distribution`**: [`pinned-toolchains`](#what-the-group-adds-1) with `ocaml`; the
 workspace is `repo/`. `W` is `build-testkit:witness`, a relocatable binary of one source
-that links nothing of the workspace; the consumer is `--consumer build-systemtest`.
+that links nothing of the workspace; the consumer is `--consumer build-engine`,
+a project of the same product that the copy holds. That a systemtest project may ask for an
+artifact of the visibility `:product` is shown by each scenario of `test.sexp` that names one:
+[`witness-starts`](../README.md#witness-starts) is given this same `W`.
 
 | Step | Does | Shows |
 |---|---|---|
@@ -1592,7 +1746,7 @@ that links nothing of the workspace; the consumer is `--consumer build-systemtes
 | `second` | the same, to another report | status 0; no request; the two reports have the same bytes |
 | `restored` | a build of `W` | status 0; no request; its `hit` lines have the labels, the actions and the keys of the `executed` lines of `first`: asking for artifacts changes no key |
 | `control` | a copy of the first report whose last byte is changed | `same-bytes?` says no of the two |
-| `lines` | The references of the five files that the build restored, by `reference` | the report is: `consumer "build-systemtest"`; `targets 1`; `target "build-testkit:witness" producer "ocaml" "x86_64-unknown-linux-gnu"`; `artifacts 5`; then, each with its `requirements` line, the artifacts of the table, in this order, each with the reference of its restored file |
+| `lines` | The references of the five files that the build restored, by `reference` | the report is: `consumer "build-engine"`; `targets 1`; `target "build-testkit:witness" producer "ocaml" "x86_64-unknown-linux-gnu"`; `artifacts 5`; then, each with its `requirements` line, the artifacts of the table, in this order, each with the reference of its restored file |
 
 | Artifact | Kind | Role | Executable | Requirements |
 |---|---|---|---|---|
@@ -1666,6 +1820,10 @@ request; `R` is absent.
 
 ### `data-files`
 
+**Copies**: `with-store`, for the two exports that `repository` asks for, of `sexp-lang` and
+`build-engine`, and `build-cli`, the consumer that it asks as. No catalog: a target of files
+needs none.
+
 No compiler. Two tests.
 
 **`payload`**: an empty workspace and a store. A project `payload`, in `foundation/`, has
@@ -1727,6 +1885,10 @@ a compiler**, a test's run apart. `L` is `ocaml-witness:library` and `PEER`
 
 ### `ocaml-discovery`
 
+**Copies**: `vocabulary`, for its fixture workspaces, `build-engine` having also the
+template of its build file; the fixture `ocaml-discovery`; `pinned`, which the support
+copies into that workspace.
+
 `pinned-fixture` with `rust` and `ocaml`. Three tests.
 
 **`sources`**: the sources of `peer` are `(glob "peer.ml")`, no list. A build of `L`: status
@@ -1756,6 +1918,10 @@ a compiler**, a test's run apart. `L` is `ocaml-witness:library` and `PEER`
 | `collision` | `internal/A.ml` is a copy of `a.ml`, and a source of `library`, after `a.ml`; a build | status 1; no request; the line `error graph L: OCaml module A is defined by both a and internal/A` |
 
 ### `ocaml-compilation`
+
+**Copies**: `vocabulary`, for its fixture workspaces, `build-engine` having also the
+template of its build file; the fixture `ocaml-discovery`; `pinned`, which the support
+copies into that workspace.
 
 `pinned-fixture` with `rust` and `ocaml`. Two tests.
 
@@ -1795,6 +1961,9 @@ c.ml -> b.ml`; `L` executed `discover` and nothing else: **interfaces do not hid
 implementations**, which is found before any compilation.
 
 ### `ocaml-native`
+
+**Copies**: `with-store`: `repo/` is the workspace, and the witness links the store; the
+fixture `ocaml-native`; `pinned`, for the compilers.
 
 The workspace is `repo/`, with one project more: the fixture `ocaml-native`, overlaid by
 the test, which renames the one `build.sexp.in` of `repo/system/ocaml-witness`: `add-fixture`
@@ -1865,6 +2034,9 @@ lines of `:namespaces :fixture`, and `toolchain-root rust W/toolchain`. `build.c
 
 ### `vectors`
 
+**Copies**: `vocabulary`: `build-engine` holds the vectors, and the vector workspace names
+the five.
+
 Three tests.
 
 **`plan`**: the engine's actions are those of the table. Each plan is `plan --scratch
@@ -1910,6 +2082,11 @@ Three tests.
   a test compares, and an offset was a help to whoever read a failure.
 
 ### `boundary-real`
+
+**Copies**: `with-store`: `repo/` is the workspace; it builds two tests of `build-engine`,
+which link the store and the language, and gives them the vectors and the repository inputs
+of that project; the fixture `ocaml-discovery`, for the reports; `pinned`, for the
+compilers.
 
 `pinned-toolchains` with `rust` and `ocaml`; the workspace is `repo/`. One test.
 
@@ -1966,12 +2143,16 @@ store's test tool is linked with the C library of the hidden root, and does not 
 
 ## `handoff`
 
-What `bootstrap/tests/handoff-replay.sh` asserted of the engine once it had one: **an
-engine builds the repository's build product and the store, the engine that this build
+**An engine builds the build system and what it is built from, the engine that this build
 restores builds them again, and the two builds are the same; a third build on the second
 store executes nothing; and seven edits each execute the actions, and affect the targets,
-that they must.** One scenario, of one test, `handoff`: each part needs the stores of the
-part before, and a test starts from nothing.
+that they must.** It is what `bootstrap/tests/handoff-replay.sh` asserted of the engine once
+it had one, on the build product, the store and the language. One scenario, of one test,
+`handoff`: each part needs the stores of the part before, and a test starts from nothing.
+
+**It is run again when the build system changes** (the owner, 2026-12-29): of the projects of
+the repository, its copy holds those of the engine and no other. [What runs it
+again](#what-runs-handoff-again) is listed whole below.
 
 **It lives here, with the engine's cases, by the owner's decision of 2026-12-28, and he is
 not sure that it is the right place**: the other was the bootstrap's test file. The place
@@ -1986,13 +2167,38 @@ configuration of the request, `host-config`. The case is `pinned-toolchains` of 
 with `rust`, `c` and `ocaml`: the workspace is `repo/`, and the launches are counted by the
 stand-in at `env`.
 
+**Copies**: `build-system`; `pinned`; the fixture `handoff`.
+
+| Project | Why it is in the copy |
+|---|---|
+| `build-cli`, `build-engine`, `build-rules-c`, `build-rules-ocaml`, `build-rules-rust` | the engine, its rules and its command: what the scenario builds twice and edits |
+| `sexp-lang` | the language library, which the engine links and which every build file is written with |
+| `content-addressed-store` | the store, whose binding and whose archive the engine links; five of the edits are in it or follow from it |
+| `content-addressed-store-testkit` | two of the nine labels, and the row `whole-store`, which holds the nine to the product: four files |
+
+- **`--product build` is the product as the copy holds it**: the five projects of the first
+  row. `build-testkit`, the tools of the cases, and `build-systemtest`, which holds tests and
+  fixtures alone, are not in the copy: no build file of the eight names a target of either,
+  and no list of `F` does.
+- <a id="what-runs-handoff-again"></a>**What runs it again** is a change of one of these, and of
+  nothing else:
+  - a file of one of the eight projects, or of its fixture, `handoff`;
+  - the catalog or a pin;
+  - the bytes of a tool that it is given: the engine that the request built, the box, the
+    inspector, the store's test tool, the runner. A source of another project counts only when
+    it changes those bytes;
+  - the build configuration of the host, whose bytes it is given;
+  - its own declaration, and the modules that it loads: `build.case.handoff` and what that
+    requires, `build.cases` among them.
+- **The unit is the project**: a document or a test of one of the eight runs it again too.
+
 | Name | Is |
 |---|---|
 | `G1` | `built/hlab-build`: the engine that the request built |
 | `G2` | `DIR/g1.out/build-cli/hlab-build/hlab-build`: the engine that the first build restores |
 | `LABELS` | `--product build`, and nine labels: `content-addressed-store:archive`, `:caller`, `:header`, `:lib`, `:test`, `:ocaml-binding`, `:ocaml-binding-test`, `content-addressed-store-testkit:ownership` and `content-addressed-store-testkit:tool`. The engine takes one `--product`: the store's product is asked by its targets |
 | `S1`, `I1`; `S2`, `I2` | two stores and two indexes, `DIR/s1`, `DIR/i1`, `DIR/s2`, `DIR/i2`, each new when its build starts |
-| `F` | `repo/system/build-systemtest/fixtures/handoff/`: the lists of the edits, and [the targets of the test product](#the-targets-of-the-test-product) |
+| `F` | `repo/system/build-systemtest/fixtures/handoff/`, the fixture `handoff`: the lists of the edits |
 
 - **One scratch directory serves every build of the test**, that of the case: the path of
   the scratch is in every key, and what an action writes may hold it.
@@ -2013,7 +2219,7 @@ stand-in at `env`.
   replay, alone. **The deadline of the scenario is its own, 1,200,000 ms**: two such builds,
   three warm ones, seven edits of which one compiles the library of the engine again,
   sixteen comparisons of graphs. Its evaluations have a processor limit of 120,000 ms:
-  three summaries of the repository, of 190,000 bytes each, are read by the test.
+  three summaries of the copy are read by the test.
 - **A report**, below, is the standard output of a build; its **actions** are the pairs of
   a label and an action of its `executed` and `hit` lines, sorted; its **executions** those
   of its `executed` lines, sorted.
@@ -2067,19 +2273,19 @@ edit:
 | Step | Does | Shows |
 |---|---|---|
 | `changed` | The change of the table below, in the copy | the file is other bytes than its file of `repo/`: the edit took |
-| `affected` | `G2 summarize` of the copy, to `DIR/EDIT.summary`; `G2 affected --base ROOT/repo --head DIR/EDIT/ws`; `G2 affected --base-summary BASE --head-summary DIR/EDIT.summary` | status 0, three times; **the two reports are the same text, which is the list of the edit**: the lines of `F/EDIT.affected`, then, for the edits that the table marks, [the lines of the test product](#the-lines-of-the-test-product) |
+| `affected` | `G2 summarize` of the copy, to `DIR/EDIT.summary`; `G2 affected --base ROOT/repo --head DIR/EDIT/ws`; `G2 affected --base-summary BASE --head-summary DIR/EDIT.summary` | status 0, three times; **the two reports are the same text, which is the list of the edit**: the lines of `F/EDIT.affected` |
 | `declared`, for the two edits of a convention | `declared` of the support, of the two summaries | the labels of `F/EDIT.declared`, each after `declared ` |
 | `built` | `build-by` `G2`, of `LABELS`, in the copy, on `S2` and the index of the edit, to `EDIT.out` | status 0; **its executions are the lines of `F/EDIT.executed`**; its actions are those of `second`: an edit changes which actions run, not which there are; **each `hit` line has the key of the `executed` line of `second` of that label and that action**: nothing is reused but what the second generation made |
 
-| Edit | The change | Test product | Shows besides |
-|---|---|---|---|
-| `test-source` | in `foundation/content-addressed-store/tests/unit.rs`, `let expected = hash(&data);` becomes `let expected = std::hint::black_box(hash(&data));` | no | |
-| `manifest-comment` | `system/build-rules-c/build.sexp` gains, at its end, an empty line and the line `; Handoff replay: no declaration changes.` | no | its two lists are empty: **a comment in a build file executes nothing and affects nothing** |
-| `interface` | `system/build-engine/src/files_rules.mli` gains, at its end, an empty line and the line `val schemas : Declaration.schema list` | no | `interface.out/build-engine/library/files_rules.cmi` has other bytes than its file of `g2.out`, by `same-bytes?` |
-| `header-comment` | `foundation/content-addressed-store/include/hlab-cas.h` gains, at its end, an empty line and the line `/* Handoff replay: unchanged C semantics. */` | yes | [the three stubs](#the-three-stubs) have the references of `second`; `same-tree` of `g2.out` and of `header-comment.out` prints one line, `differ: content-addressed-store/header/hlab-cas.h`, the source that was edited: **a comment compiles the stubs again and stops there** |
-| `header-semantic` | in the same file, the line `#define HLAB_CAS_ABI_VERSION 5u` becomes `#define HLAB_CAS_ABI_VERSION ((const volatile uint32_t){5u})` | yes | the stub of `content-addressed-store:ocaml-binding` has another reference than in `second`; those of `build-engine:boundary` and of `build-engine:library` have theirs |
-| `rust-test-convention` | in `system/build-rules-rust/modules/rust.sexp`, `(assoc crate-fields :optimize "0" :flags [])` becomes `(assoc crate-fields :optimize "1" :flags [])`; the copy of that module under `system/build-engine/tests/repository-inputs/`, at the same path, is given the same bytes | no | |
-| `ocaml-library-convention` | in `system/build-rules-ocaml/modules/ocaml.sexp`, on the line after the line `  {:srcs src-modules`, `:flags compile-flags` becomes `:flags ["-g"]`; the copy under `repository-inputs/` likewise | yes | |
+| Edit | The change | Shows besides |
+|---|---|---|
+| `test-source` | in `foundation/content-addressed-store/tests/unit.rs`, `let expected = hash(&data);` becomes `let expected = std::hint::black_box(hash(&data));` | |
+| `manifest-comment` | `system/build-rules-c/build.sexp` gains, at its end, an empty line and the line `; Handoff replay: no declaration changes.` | its two lists are empty: **a comment in a build file executes nothing and affects nothing** |
+| `interface` | `system/build-engine/src/files_rules.mli` gains, at its end, an empty line and the line `val schemas : Declaration.schema list` | `interface.out/build-engine/library/files_rules.cmi` has other bytes than its file of `g2.out`, by `same-bytes?` |
+| `header-comment` | `foundation/content-addressed-store/include/hlab-cas.h` gains, at its end, an empty line and the line `/* Handoff replay: unchanged C semantics. */` | [the three stubs](#the-three-stubs) have the references of `second`; `same-tree` of `g2.out` and of `header-comment.out` prints one line, `differ: content-addressed-store/header/hlab-cas.h`, the source that was edited: **a comment compiles the stubs again and stops there** |
+| `header-semantic` | in the same file, the line `#define HLAB_CAS_ABI_VERSION 5u` becomes `#define HLAB_CAS_ABI_VERSION ((const volatile uint32_t){5u})` | the stub of `content-addressed-store:ocaml-binding` has another reference than in `second`; those of `build-engine:boundary` and of `build-engine:library` have theirs |
+| `rust-test-convention` | in `system/build-rules-rust/modules/rust.sexp`, `(assoc crate-fields :optimize "0" :flags [])` becomes `(assoc crate-fields :optimize "1" :flags [])`; the copy of that module under `system/build-engine/tests/repository-inputs/`, at the same path, is given the same bytes | |
+| `ocaml-library-convention` | in `system/build-rules-ocaml/modules/ocaml.sexp`, on the line after the line `  {:srcs src-modules`, `:flags compile-flags` becomes `:flags ["-g"]`; the copy under `repository-inputs/` likewise | |
 
 - A change that does not find its text fails `changed`: the test requires that the text to
   replace is there, once.
@@ -2097,7 +2303,7 @@ edit:
 #### The lists
 
 `F` holds, for each edit, `EDIT.executed` and `EDIT.affected`, and, for the two
-conventions, `EDIT.declared`. **They are the lists of the replay, moved as they are**, from
+conventions, `EDIT.declared`. **They began as the lists of the replay**, from
 its three functions at `68d262bb`: `expected_actions` (lines 808 to 989), sorted bytewise;
 `expected_historical_affected` (1070 to 1106) and `expected_convention_changes` (999 to
 1068), the lines that start with `affected ` in `.affected` and those that start with
@@ -2108,20 +2314,20 @@ its three functions at `68d262bb`: `expected_actions` (lines 808 to 989), sorted
 | `test-source` | 2 | 1 | |
 | `manifest-comment` | 0 | 0 | |
 | `interface` | 24 | 9 | |
-| `header-comment` | 4 | 21 | |
-| `header-semantic` | 17 | 21 | |
+| `header-comment` | 4 | 13 | |
+| `header-semantic` | 17 | 13 | |
 | `rust-test-convention` | 4 | 3 | 1 |
-| `ocaml-library-convention` | 100 | 34 | 12 |
+| `ocaml-library-convention` | 100 | 26 | 6 |
 
 - A line of `.executed` is a label, one space, an action; a line of `.affected` is
   `affected ` and a label; a file ends with a line feed, and an empty list is an empty
   file. The counts of the table are asserted: a list that lost a line in the move fails.
-- <a id="the-lines-of-the-test-product"></a>**The lines of the test product** are computed,
-  as the replay computed them: `affected ` and each label of the projects of the product
-  `test` in `BASE`, but those of the project `test-testkit`, sorted bytewise. They come
-  after the lines of the file, and the whole is then in the order of the report: the test
-  compares texts, and sorts nothing of the engine's.
-- **A list is the repository's, and changes with it**: a target that is added to the graph
+- **The lists are those of the eight projects of the copy**: they began as the replay's, on
+  the whole repository, and [lost the lines of the targets that the copy no longer
+  holds](#what-it-no-longer-holds), eight in each of three `.affected` and six in one
+  `.declared`. No line of an `.executed` left: a build of `LABELS` executed nothing outside
+  them.
+- **A list is of the build system as it is, and changes with it**: a target that is added to the graph
   under one of these edits changes a file of `F`, as it changed the replay.
 
 #### The three stubs
@@ -2134,47 +2340,30 @@ entry of that key in the index of the build; one output, whose name starts with 
 and ends with `.o`, plain; its reference. After `second`, the three are read once, from
 `I2`: three references, which the two edits of the header compare with.
 
-### The targets of the test product
+### What it no longer holds
 
-A build of the test product is made outside any scenario, and nothing reads it. **A unit suite whose target left its build file would no longer
-run, and nothing would say so**: the replay named the 36 targets of the product. This
-scenario has the summary of the repository, `BASE`, and holds the product to a list.
+**The scenario is of the build system** (the owner, 2026-12-29: « Ça doit se rejouer que quand
+le build system change »). Its copy is the eight projects above. What it held of the rest of the repository left with that:
 
-| Step | Does | Shows |
+| What left | What it was for | Where it is still shown |
 |---|---|---|
-| `test-product` | Reads in `BASE` the projects whose product is `test`, and for each of their targets the rule that the summary gives on its line `rule` | the lines `LABEL RULE`, sorted bytewise, are the lines of `F/test-product.targets`, which are 36: **a target neither leaves the test product nor comes to it without a line of the list** |
+| the step `test-product`: the targets of the product `test`, each with its rule, held to a list against the summary of the repository; and the list, `F/test-product.targets` | a unit suite whose target left its build file would no longer run, and nothing would say so | nowhere. It is a check of the test product, and is for its own scenarios, when the test command runs the native tests |
+| in `F/header-comment.affected`, `F/header-semantic.affected` and `F/ocaml-library-convention.affected`: eight lines each, one target of `package-cli` and seven of `package-manager`; and, for those three edits, the lines of the test product, which were computed | an edit of the store's header, or of the OCaml convention, is followed by `affected` into every product that consumes it | on fixtures, by [`affected-summary`](#affected-summary): `products`, `transitive-convention`. Here, into the build product, the store and the language |
+| in `F/ocaml-library-convention.declared`: six lines, one target of `package-manager` and five of the test product | a convention that changes is seen to change the declaration of every target that uses it | here, for the six that are left |
+| the six tests of the package manager that `F/ocaml-library-convention.affected` names, each with its library | every OCaml test of the repository is affected by the convention | here, for the fourteen of the language |
+| the summary of the whole repository, `BASE`, and that of each edit | the engine evaluates and summarizes every build file of the repository | by no scenario. Each request has the engine that it is given evaluate the workspace before any test is run: a build file that is refused is known there |
+| in `--product build`: the targets of `build-testkit` and of `build-systemtest`, built by two generations and compared | every target of the product is the same from two engines | for the engine, its library, the rules and the command: here. The inspector and the witness are built by the request, once |
 
-- **The list is the replay's**, `test_product` of `bootstrap/tests/handoff-replay.sh` at
-  `36bdc501`, lines 496 to 531: its 36 labels, of the five projects `test-backend-process`,
-  `test-cli`, `test-engine`, `test-runner` and `test-testkit`. The replay gave each a kind
-  of its own writing; the file has the rule that the summary prints, and is held to the
-  replay's: the same 36 labels; the 23 that the replay calls `test-internal` or
-  `test-restorable` are `ocaml-test`, its 7 binaries `ocaml-binary`, its 6 libraries
-  `ocaml-library`.
-- **The rule is in the line**, so that a test which becomes a library, and no longer
-  runs, is seen as a target that left. The line `implementation` of the summary would not
-  do: it names the backend, `ocaml 2` for the 36, whatever the rule.
-- [The lines of the test product](#the-lines-of-the-test-product) of the edits are read in
-  `BASE` as before: they are the labels of this list but those of `test-testkit`.
-- The step fails in its own words, `test-product: the targets of the product test are the
-  lines of F/test-product.targets`, with the two texts; the count is asserted, as for the
-  lists of the edits.
-- **What the list does not show, and what does.** That a build of a product builds every
-  target of its projects and runs each test is the engine's: [`products`](#products), the
-  step `product`. What a target of each kind restores is the rule's:
-  `distribution`, [`ocaml-native`](#ocaml-native). Of the test product itself, what a
-  person then starts is missed at once when it is not restored: its seven binaries, and the
-  six tests that are given to `checks`. **The archives of its six libraries and the two
-  streams of each test are looked at by nothing.**
-- **The tests of the language and of the package manager** are named by
-  `F/ocaml-library-convention.affected`, fourteen and six, each with its library: the
-  replay named them in two lists of its own.
+- **None of the seven edits left**: each changes a file of the eight projects.
+- **What the scenario still shows, as before**: two generations build the same actions and
+  the same files, the engine among them; a third build executes nothing; each edit executes
+  the actions of its list and affects the targets of its list.
 
 ### What of the replay this scenario does not show
 
 - **The builds of the package and of the test products**, their launches and their warm
-  builds: they are made outside any scenario. The lists of the edits still
-  cover their targets, through `affected`.
+  builds: they are made outside any scenario, and the lists of the edits
+  [no longer name their targets](#what-it-no-longer-holds).
 - The first generation of the replay was built by the bootstrap's engine and the second by
   the one that it built. Here the first is built by the engine that the request built,
   and the step `seed` ties it to the engine before it.
@@ -2266,8 +2455,9 @@ A scenario that did would be asked by name.
    The script is run once more on what is left: it must pass, with a count of `PASS` lines
    that the removal states.
 4. The fixtures stayed under `system/build-cli/tests/acceptance/fixtures/` until the last
-   group was gone. They are now in `system/build-systemtest/fixtures/acceptance/`, and
-   `build.cases` is the one place that names their directory.
+   group was gone. They are now in `system/build-systemtest/fixtures/`, each under its
+   name, by which [a scenario copies it](#what-a-case-copies), and `build.cases` is the one
+   place that names their directory.
 
 ### What leaves with the last group
 
@@ -2281,7 +2471,7 @@ with the replay:
 | `system/build-cli/tests/acceptance/decode-artifacts.pl` | removed: the decoder is `inspector report`. The package manager's script read one report with it, and it left [with that script](../../package-systemtest/docs/cases.md#what-is-left-of-the-script-check-by-check) |
 | `system/build-cli/tests/acceptance/decode-summary.pl` | removed with the handoff replay, whose edits read two summaries with it: [`handoff`](#handoff) compares them by `inspector summary` |
 | `bootstrap/tests/handoff-replay.sh` | removed: what it asserted of the engine is [`handoff`](#handoff), and [what of it this scenario does not show](#what-of-the-replay-this-scenario-does-not-show) is with it |
-| `system/build-cli/tests/acceptance/fixtures/`, and `mmap-write.rs` beside it | `system/build-systemtest/fixtures/acceptance/`, the program at its root. `fixtures` of `build.cases` is the one place that names the directory: [`live-mmap`](#live-mmap) takes the program from it, and no case writes the path |
+| `system/build-cli/tests/acceptance/fixtures/`, and `mmap-write.rs` beside it | `system/build-systemtest/fixtures/`, the program at its root. `fixtures` of `build.cases` is the one place that names the directory: [`live-mmap`](#live-mmap) takes the program from it, and no case writes the path |
 | `system/build-cli/tests/verify.sh` | removed: it built the product `build` and started the script with the engine that it restored. What that suite showed of an engine that was built by the one before it is [the generations](#the-generations) of `handoff` |
 | `system/build-cli/tests/hidden-runs.sh` | removed: [`hidden-runs`](#hidden-runs) took its place, with two rows of the first engine that left when no test judged the seed any more; the two planted mistakes, of the rule of a relocatable program and of the bootstrap's recipe, each failed the script and the scenario. Not carried, with their reasons there: the comparison with a run that saw the toolchains, and the plan from a bundle by the first engine |
 | `system/build-engine/tests/vectors/`: the workspace, `config.in`, `expected.tsv`, and the three programs in `/bin/sh` | **stays**: fixtures, whose bytes are in the vectors |

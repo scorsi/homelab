@@ -11,11 +11,3 @@ affected content-addressed-store:caller
 affected content-addressed-store:header
 affected content-addressed-store:ocaml-binding
 affected content-addressed-store:ocaml-binding-test
-affected package-cli:hlab-package
-affected package-manager:artifact-report
-affected package-manager:candidate-plan
-affected package-manager:host
-affected package-manager:installation
-affected package-manager:library
-affected package-manager:native
-affected package-manager:node-formats

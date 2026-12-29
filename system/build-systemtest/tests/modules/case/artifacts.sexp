@@ -26,7 +26,7 @@
                 ["beside \"ld-linux-x86-64.so.2\"" "beside \"libc.so.6\"" "beside \"libm.so.6\""
                  "beside \"witness-real\"" "capability \"posix-shell\" \"/bin/sh\""]]
                ["witness-real" "opaque \"ocaml\" \"distribution-elf\"" "witness" 0 []]]]
-    (into ["consumer \"build-systemtest\"" "targets 1"
+    (into ["consumer \"build-engine\"" "targets 1"
            "target \"build-testkit:witness\" producer \"ocaml\" \"x86_64-unknown-linux-gnu\"" "artifacts 5"]
           (mapcat (fn [[file kind role flag requirements]]
                     (into [(str "artifact " (pr-str file) " kind " kind " role " (pr-str role)
@@ -48,7 +48,7 @@
                 (let [c (k/pinned-toolchains e (k/start-case e "distribution") ["ocaml"])]
                   (k/create-store e c)
                   c)))
-          consumer ["--consumer" "build-systemtest"]
+          consumer ["--consumer" "build-engine"]
           first-report
           (step log "first"
             (k/with-row "first: W link executed; the inspector reads the report"

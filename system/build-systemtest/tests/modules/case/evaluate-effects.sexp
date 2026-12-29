@@ -107,6 +107,16 @@
                                (contains? calls [place index])))]
            line))))
 
+(defn- place-sentinels
+  "Gives the workspace a catalog and a pin that no command of this case may open: the judge sees only
+  the openings that succeed, so that they must be there."
+  [e workspace]
+  (let [pin (str workspace "/bootstrap/pins/sentinel")]
+    (k/together e [["mkdir" pin]
+                   ["write" (str workspace "/toolchains.sexp") "not a catalog\n"]
+                   ["write" (str pin "/MANIFEST.sha256") "not a pin\n"]]
+                operation-timeout-ms)))
+
 (deftest evaluate-effects [case-traced log]
   (t/with-environment [e case-traced {} operation-timeout-ms]
     (let [c (k/pinned-toolchains e (k/start-case e "evaluate-effects") [])
@@ -116,7 +126,8 @@
           base (str dir "/base.summary")
           head (str dir "/head.summary")
           shell (shell-paths e c)
-           directories (directory-lines e ws)
+          _ (place-sentinels e ws)
+          directories (directory-lines e ws)
           workspace-options ["--config" config "--workspace" ws]
           evaluate-lines
           (step log "evaluate"

@@ -13,28 +13,33 @@ tests"). It holds a test file, scenario namespaces and fixtures, and no compiled
 | `build.sexp` | The build file: the project is of the product `build`, and each set of fixtures is a `files` target. |
 | `test.sexp` | The [test file](../test-engine/docs/test-files.md): one `defscenario` for each scenario below. |
 | `tests/modules/…` | The scenario namespaces, `build.…`, private to the project. |
-| `fixtures/…` | The files that the scenarios place in their environments. |
+| `fixtures/…` | The files that the scenarios place in their environments, each fixture an entry of the directory, by whose name a scenario copies it. |
 
-- A scenario reaches a fixture as an artifact of a `files` target, placed by a
-  [content](../test-engine/docs/test-files.md#contents) of its environment: a file content gives
-  it the name it has there, a directory content places every file of a target under one
-  directory.
+- **A scenario states what it copies of the workspace**, by the names of the projects and of
+  the fixtures that it reads, and no more: [what a case
+  copies](docs/cases.md#what-a-case-copies). Each scenario below and each case has a line
+  **Copies**.
+- A scenario reaches a fixture by its name, in a copy; or as an artifact of a `files` target,
+  placed by a [content](../test-engine/docs/test-files.md#contents) of its environment: a file
+  content gives it the name it has there, a directory content places every file of a target
+  under one directory.
 - **A fixture cannot be named `build.sexp`, `package.sexp` or `test.sexp`**: a file of that name
   marks a project, or is read as one of its files. The build files of a fixture workspace are
   kept under other names and placed under theirs by file contents.
 - The `files` rule exports each file under its base name, which must differ within a target:
   the files of one directory of a fixture are one target, and a fixture tree is one target for
   each of its directories.
-- **A fixture is a file of a `files` target of the kind `:data`**: an artifact that is a plain
-  file, with no ABI, which no target can link. The rule takes no glob: `:srcs` lists each file
-  by its path, and is not empty.
+- **A fixture that no copy names is a file of a `files` target of the kind `:data`**: an
+  artifact that is a plain file, with no ABI, which no target can link. The rule takes no glob:
+  `:srcs` lists each file by its path, and is not empty.
 - The scenarios name the runner `test-cli:runner`, the backend `process`, and their limits and
   deadlines explicitly; values that several share are definitions of the test file.
 - **The test file and a scenario namespace are two evaluations and share no definition.** What
-  the scenarios state is defined once in `test.sexp`: the runner, the backend, the two
-  deadlines, the limits and the memory of the runner. What the procedures use is defined once
-  in `tests/modules/scenario-support.sexp`, the namespace `build.scenario-support`, which has
-  no `deftest`: the timeout of an operation.
+  the scenarios state is defined once in `test.sexp`: the deadlines, and, in the map
+  `process-fields`, to which each scenario adds its own fields, the runner, the backend, the
+  grace, the limits and the memory of the runner. What the procedures use is defined once in
+  `tests/modules/scenario-support.sexp`, the namespace `build.scenario-support`, which has no
+  `deftest`: the timeout of an operation.
 - A command needs absolute paths where `hlab-build` asks for them. A procedure knows no path of
   the host: it runs `/bin/sh` with a command that uses `$PWD`, which the shell sets to the
   working directory of the command, the root of its environment.
@@ -62,6 +67,8 @@ tests"). It holds a test file, scenario namespaces and fixtures, and no compiled
 ## The scenarios
 
 ### `installed-evaluates`
+
+**Copies**: nothing: its workspace is made of artifacts.
 
 Milestone M0007, criterion 2. One environment, `host`, whose contents are:
 
@@ -135,6 +142,8 @@ The fixture workspace, with the target that each of its parts comes from:
 
 ### `ordered-steps`
 
+**Copies**: nothing: it has no environment.
+
 Criterion 3. A test with the parameter `log` and two steps, `zeta` then `alpha`, each of which
 logs a line. Its report has `step-begin "zeta"`, `step-end "zeta" returned`,
 `step-begin "alpha"`, `step-end "alpha" returned`, in that order. It needs no environment.
@@ -148,6 +157,8 @@ logs a line. Its report has `step-begin "zeta"`, `step-end "zeta" returned`,
   which the steps ran, which is not that of their names.
 
 ### `fresh-environments`
+
+**Copies**: nothing: its one file is an artifact.
 
 Criterion 5. One environment, `box`, with one fixture file.
 
@@ -176,6 +187,12 @@ Criterion 5. One environment, `box`, with one fixture file.
   these lines and no other.
 
 ### `distribution`
+
+**Copies**: in each of `ws-1` and `ws-2`, the projects `sexp-lang`, `build-engine`,
+`build-rules-c`, `build-rules-ocaml` and `build-rules-rust`, which evaluate the build files,
+`content-addressed-store`, which `build-engine` links, and `build-testkit`, whose witness is
+built; and the catalog and the pins, for the compiler. The test `distribution` reads none of
+it.
 
 Criterion 11: this scenario replaces the former `distribution` case and its Perl helper in the
 acceptance suite of `hlab-build`.
@@ -212,7 +229,7 @@ One environment, `builds`:
 | Content | From |
 |---|---|
 | a root at `installed` | the candidate of the package `build-cli:hlab-build`: the engine that builds |
-| the workspace at `ws-1` and at `ws-2` | two contents `:request :workspace`, each with a content `:request :toolchains`, that let the engine build from two different paths |
+| a workspace at `ws-1` and at `ws-2` | two contents `:request :workspace` of the same projects, each with a content `:request :toolchains`, that let the engine build from two different paths |
 | `config` | the content `:request :build-config`: it locates the toolchains |
 | `ws-1/system/distribution-field/build.sexp` and `ws-1/system/distribution-field/main.ml` | the `files` target `build-systemtest:distribution-field`: a project whose one target, `program`, is an `ocaml-binary` **with** `:distribution :none`, on a line of its own, and its source |
 | `traces/README` | the `files` target `build-systemtest:traces`: one file, which is there so that the directory is |
@@ -309,8 +326,8 @@ the field away for one build and puts it back.
   namespace, as for the test `distribution`: a fault is put in one step from outside.
 - **The two tests have one scenario**, the one that the criterion names: a request for
   `build-systemtest:distribution` runs both. Its deadline is that of the builds. Both runs
-  take the three environments in their inputs, so both are made again when any file of the
-  workspace changes.
+  take the three environments in their inputs, so both are made again when a file of the seven
+  projects changes, though `distribution` reads none.
 - **The configuration of the test command must not hide the toolchains** for a request that
   holds this scenario: [the choice is its writer's](../test-cli/docs/cli.md#toolchains).
 
@@ -348,12 +365,6 @@ witness-real file plain
 - **A limit**: the bundle of the witness that the first generation of
   [`handoff`](docs/cases.md#handoff) restores is compared with that of the second, byte for byte, and started by no test. The
   scenarios start bundles that are built for them, by the engine of the request.
-- The companion scenario `witness-starts` reads the launcher and checks that its first line
-  names `/bin/sh`. It runs the witness by both a relative and an absolute path, without loader diagnostics, with no
-  argument, an empty argument, spaces, a line feed, a double quote, a single non-UTF-8 byte,
-  and six arguments. Each run checks status, exact output, empty standard error, and the
-  standard input left at the shared file offset after the witness exits. With diagnostics
-  enabled, both path forms must report each bundled library exactly once.
 - The incomplete bundle check observes the launcher's status and streams. These observations
   cannot exclude an otherwise silent launch of the program; that check needs to observe
   executions directly.
@@ -367,7 +378,23 @@ witness-real file plain
     two file contents of the target, `apart-c/libc.so.6` and `apart-m/libm.so.6`. The test
     that passes does not use them; the fault of a library from elsewhere does.
 
+### `witness-starts`
+
+**Copies**: nothing: the witness is an artifact.
+
+The companion of `distribution`, on its environment `moved` with the bundle alone. It reads the
+launcher and checks that its first line names `/bin/sh`. It runs the witness by both a relative
+and an absolute path, without loader diagnostics, with no argument, an empty argument, spaces, a
+line feed, a double quote, a single non-UTF-8 byte, and six arguments. Each run checks status,
+exact output, empty standard error, and the standard input left at the shared file offset after
+the witness exits. With diagnostics enabled, both path forms must report each bundled library
+exactly once.
+
 ### `inspector`
+
+**Copies**: the projects `build-testkit`, for the specimens of `tests/inspector/`, and
+`build-engine`, for `tests/vectors/`, which one test of the sixteen reads. No catalog: nothing is
+built.
 
 The `inspector-same`, `inspector-elf`, `inspector-elf-version`, `inspector-elf-section-offset`,
 `inspector-elf-load-range`, `inspector-elf-symbol-range` and `inspector-find` tests exercise

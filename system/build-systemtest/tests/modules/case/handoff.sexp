@@ -35,11 +35,11 @@
     :counts [24 9]}
    {:name "header-comment" :path "foundation/content-addressed-store/include/hlab-cas.h"
     :append "\n/* Handoff replay: unchanged C semantics. */\n"
-    :test-product true :counts [4 21]}
+    :counts [4 13]}
    {:name "header-semantic" :path "foundation/content-addressed-store/include/hlab-cas.h"
     :replace ["#define HLAB_CAS_ABI_VERSION 5u\n"
               "#define HLAB_CAS_ABI_VERSION ((const volatile uint32_t){5u})\n"]
-    :test-product true :counts [17 21]}
+    :counts [17 13]}
    {:name "rust-test-convention" :path "system/build-rules-rust/modules/rust.sexp"
     :replace ["(assoc crate-fields :optimize \"0\" :flags [])"
               "(assoc crate-fields :optimize \"1\" :flags [])"]
@@ -47,7 +47,7 @@
    {:name "ocaml-library-convention" :path "system/build-rules-ocaml/modules/ocaml.sexp"
     :replace ["  {:srcs src-modules\n   :flags compile-flags"
               "  {:srcs src-modules\n   :flags [\"-g\"]"]
-    :test-product true :counts [100 34 12]}])
+    :counts [100 26 6]}])
 
 (defn- file-text [e c path]
   (t/read-file e (k/relative c path) operation-timeout-ms))
@@ -337,12 +337,6 @@
         (is (not (k/same-bytes? e (str (get base :ws) mirror) copied)) row)
         (is (k/same-bytes? e to copied) (str row ": the repository input has the same bytes"))))))
 
-(defn- test-product-lines [summary]
-  (vec (sort (for [{:keys [name product targets]} (get summary :projects)
-                   :when (and (= "test" product) (not= "test-testkit" name))
-                   target targets]
-               (str "affected " name ":" target)))))
-
 (defn- summarize [e c engine workspace path row]
   (engine-success e engine ["summarize" "--config" (get c :config) "--workspace" workspace "--emit" path] row))
 
@@ -413,10 +407,7 @@
         head (assoc c :ws ws :index index)
         summary (str (get c :dir) "/" name ".summary")
         lists (edit-lists e edit)
-        affected-lines (get lists "affected")
-        expected (if (get edit :test-product)
-                   (sort (concat affected-lines (get baseline :test-product)))
-                   affected-lines)]
+        expected (get lists "affected")]
     (step log name
       (step log "changed"
         (let [row (str "changed " name ": the file is other bytes than its file of repo/: the edit took")]
@@ -442,19 +433,6 @@
             (extra-edit-checks e head name baseline built affected lists)
             {:executions (execution-lines built) :affected affected :lists lists}))))))
 
-(defn- check-test-product [e summary]
-  (let [row "test-product: the targets of the product test are the lines of F/test-product.targets"]
-    (k/with-row row
-      (fn []
-        (is (= (text-of (list-file e "test-product" "targets" 36 row))
-               (text-of (sort (for [{:keys [name product targets]} (get summary :projects)
-                                    :when (= "test" product)
-                                    target targets
-                                    :let [label (str name ":" target)
-                                          rule (second (split (first (get-in summary [:targets label :declaration])) "\""))]]
-                                (str label " " rule)))))
-            row)))))
-
 (defn- check-edits [e c log engine second]
   (let [path (str (get c :dir) "/base.summary")
         row "affected: BASE is the summary of repo/ by G2, status 0"
@@ -465,9 +443,7 @@
                        (let [summary (k/summary e path)]
                          {:path path :summary summary :second second
                           :keys (action-keys (get-in second [:report :executed]))
-                          :stubs (stub-references e c second "second: the three stubs have references")
-                          :test-product (test-product-lines summary)}))))
-        _ (step log "test-product" (check-test-product e (get baseline :summary)))
+                          :stubs (stub-references e c second "second: the three stubs have references")}))))
         outcomes (into {} (for [edit edits] [(get edit :name) (run-edit e c log engine baseline edit)]))]
     (step log "control"
       (let [source (get outcomes "test-source")

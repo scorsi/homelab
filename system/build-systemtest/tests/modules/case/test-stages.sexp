@@ -12,9 +12,6 @@
 (defn check-build [e c tag]
   (build e c tag [] [label] build-timeout-ms))
 
-(defn absent? [e path]
-  (= [[path "absent"]] (listing e [path])))
-
 ; The output directory itself may be there.
 (defn nothing-under? [e path]
   (contains? #{[[path "absent"]] [[path "directory"]]} (listing e [path])))
