@@ -8,7 +8,7 @@ created: 2026-12-09
 accepted: 2026-12-09
 supersedes: []
 superseded-by:
-related: [HOMELAB-ADR-0004, HOMELAB-ADR-0006, HOMELAB-ADR-0009, SEXP-LANG-ADR-0001, SEXP-LANG-ADR-0002, BUILD-ADR-0003]
+related: [HOMELAB-ADR-0004, HOMELAB-ADR-0006, HOMELAB-ADR-0009, SEXP-LANG-ADR-0001, SEXP-LANG-ADR-0002, BUILD-ADR-0003, HOMELAB-ADR-0011]
 ---
 
 # HOMELAB-ADR-0005 — Languages, toolchains and cross-language interfaces
@@ -16,7 +16,7 @@ related: [HOMELAB-ADR-0004, HOMELAB-ADR-0006, HOMELAB-ADR-0009, SEXP-LANG-ADR-00
 ## Context
 
 - Every language costs a toolchain to pin, build rules, a way to import its third-party packages
-  and interoperability tests, so the owner wants as few as possible. The bootstrap must need as
+  and interoperability tests, so the owner wants as few as possible. The seed must need as
   few toolchains as possible.
 - Storage code parses untrusted bytes and must be memory-safe. Build and system tooling is mostly
   interpreters and graphs, and must build quickly into small distributions. Media clients need
@@ -44,16 +44,17 @@ related: [HOMELAB-ADR-0004, HOMELAB-ADR-0006, HOMELAB-ADR-0009, SEXP-LANG-ADR-00
   - **C**, only as glue: OCaml stubs that bind a C ABI, and the tests of a C ABI.
   - **The common language** (SEXP-LANG-ADR-0001): declarations, recipes, compositions, configurations,
     policies and system test scenarios. It is interpreted by OCaml hosts and needs no toolchain.
-- **Tests**: tests native to a language stay in it, as compile and run actions (BUILD-ADR-0003).
-  System scenarios are written in the common language, or as OCaml programs when a product's ADR
-  argues for static typing; the test product runs them and asks the build engine for the
-  artifacts they test.
+- **Tests**: the test product runs every test (HOMELAB-ADR-0011), and asks the build engine for
+  what it tests. System scenarios are written in the common language, or as OCaml programs when a
+  product's ADR argues for static typing. A test native to a language stays in it: the build
+  engine compiles its executable (BUILD-ADR-0003), and the test product runs it.
 - **Each project argues its language** in its ADR against these criteria. A language outside this
   list needs a new ADR. Each project closes its list of third-party packages in its ADR.
 - **Platform-imposed code** (JavaScript in a browser, a device's plugin language) uses the language
   the platform imposes, confined to the code that runs there. It is not a repository language.
 - **Toolchains**:
-  - Pinned official archives, verified by checksum, and by signature where the project publishes one.
+  - Pinned official archives, verified by checksum, and by signature where the project publishes
+    one. The package system owns the pins, and installs the toolchains (HOMELAB-ADR-0011).
   - `zig cc` is the only C compiler and the only linker driver, for C, Rust and OCaml; `zig ar` is
     the only archiver.
   - Upgrades are explicit. No version appears in a build file: a rule names the toolchain it needs,
@@ -84,7 +85,7 @@ related: [HOMELAB-ADR-0004, HOMELAB-ADR-0006, HOMELAB-ADR-0009, SEXP-LANG-ADR-00
 
 ## Consequences
 
-- Three toolchains in the bootstrap path: Rust, OCaml and `zig`.
+- The seed needs three toolchains: Rust, OCaml and `zig`.
 - A Rust static library embeds Rust's standard library; each one is several megabytes.
 - The JavaScript toolchain is the hardest to make hermetic: npm packages ship native binaries.
 - Protobuf codecs must be chosen and pinned for each language before relying on a pair.
@@ -99,7 +100,7 @@ related: [HOMELAB-ADR-0004, HOMELAB-ADR-0006, HOMELAB-ADR-0009, SEXP-LANG-ADR-00
 
 ## Verification
 
-- The bootstrap needs only the pinned archives.
+- The seed needs only the pinned archives.
 - Each C ABI has a test suite on Linux, including a C caller.
 - No build file contains a toolchain version.
 - Each project's ADR names its language and the criterion it meets; review checks it.

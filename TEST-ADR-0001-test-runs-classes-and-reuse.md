@@ -8,7 +8,7 @@ created: 2026-12-24
 accepted: 2026-12-24
 supersedes: []
 superseded-by:
-related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, HOMELAB-ADR-0008, CONTENT-ADDRESSED-STORE-ADR-0001, CONTENT-ADDRESSED-STORE-ADR-0004, BUILD-ADR-0002, BUILD-ADR-0003, PACKAGE-ADR-0001, TEST-ADR-0002]
+related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, HOMELAB-ADR-0008, CONTENT-ADDRESSED-STORE-ADR-0001, CONTENT-ADDRESSED-STORE-ADR-0004, BUILD-ADR-0002, BUILD-ADR-0003, PACKAGE-ADR-0001, TEST-ADR-0002, HOMELAB-ADR-0011]
 ---
 
 # TEST-ADR-0001 — Test runs: contract, result classes and reuse
@@ -32,11 +32,13 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, HOMELAB-ADR-0008, CONTENT-ADDRESSE
   C only as stubs for the Linux calls that OCaml's library lacks, and no third-party package.
   `test-engine` is a library: what plans, runs, supervises, classifies and records test runs.
   `test-runner` is a library: the runner, which executes a scenario. `test-backend-process` is a
-  library: the first backend (TEST-ADR-0002). `test-cli` assembles them into two executables, the
-  test command and the runner, which the engine builds, nothing installs and no `hlab-` name
-  designates. No project exists for the vocabulary alone.
-- **Who runs tests**: the test command plans and runs test runs itself. The build engine knows
-  no class, no host capability and no test file; it keeps its native tests (BUILD-ADR-0003).
+  library: the first backend (TEST-ADR-0002). `test-cli` assembles them into two executables, which
+  the engine builds: the test command, installed as `hlab-test` (HOMELAB-ADR-0011), and the
+  runner, which nothing installs. No project exists for the vocabulary alone.
+- **Who runs tests**: the test command, and nothing else (HOMELAB-ADR-0011). It plans and runs
+  test runs itself: scenarios, and the tests native to a language, whose executables the build
+  engine compiles (BUILD-ADR-0003) and which state no class. The build engine knows no class, no
+  host capability and no test file, and runs no test.
 - **One resolution**: the test command contains no build engine and no rule backend. It runs
   `hlab-build`, named explicitly, as a process, once for each project whose tests are asked: the
   engine resolves the labels for the test file of that directory: with the exports and the
@@ -136,10 +138,10 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0005, HOMELAB-ADR-0008, CONTENT-ADDRESSE
 
 ## Open questions
 
-- Whether the test product also runs the tests native to a language, whose executables are test
-  programs that state no class, and one command line over the three products: not decided.
-- Whether the test command is installed and under which name; an index of passes shared between
-  hosts; one index of projects for the hosts that do not link the engine: each with its need.
+- How a request names a test native to a language, and one command line over the three products:
+  with the milestone that moves those runs to the test command.
+- An index of passes shared between hosts; one index of projects for the hosts that do not link
+  the engine: each with its need.
 
 ## Verification
 

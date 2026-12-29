@@ -8,7 +8,7 @@ created: 2026-12-09
 accepted: 2026-12-09
 supersedes: []
 superseded-by:
-related: [HOMELAB-ADR-0002]
+related: [HOMELAB-ADR-0002, HOMELAB-ADR-0011]
 ---
 
 # HOMELAB-ADR-0008 — Definition of Done for milestones
@@ -30,9 +30,10 @@ A milestone is done when its entry links to:
    tests at each transactional boundary of a persistent component (interruption, crash, corruption);
 5. **documentation of interfaces and persistent formats**: a format is versioned, and changes only
    through an ADR;
-6. a **bootstrap procedure** consistent with HOMELAB-ADR-0006;
+6. **what builds it and what tests it**: the build system and the test system, each with its
+   configuration (HOMELAB-ADR-0011); a change of the seed only where the milestone makes one;
 7. a **reproducible demonstration** that someone other than the author can replay;
-8. **evidence**: tests actually run, with command, result, platform and revision;
+8. **evidence**: tests actually run by the test system, with command, result, platform and revision;
 9. a **reference revision or tag**;
 10. its **known limitations**.
 
@@ -55,13 +56,3 @@ Where milestone entries and evidence records live before the forge exists.
 
 The owner checks the milestone entry against this list when closing the milestone.
 
-## Amendment (2026-12-29)
-
-**Proposed with HOMELAB-ADR-0011, not accepted: the owner accepts or removes this section.**
-
-- **Item 6**, in the place of the one above: a statement of **what builds and what tests** the
-  milestone's artifacts: the build system and the test system, on an engine and toolchain roots
-  named explicitly (HOMELAB-ADR-0011). A bootstrap procedure is owed only by a milestone that
-  changes the seed.
-- **Item 8**: the tests that are evidence are requests to the test command, and the two native
-  exceptions of HOMELAB-ADR-0011.

@@ -8,7 +8,7 @@ created: 2026-12-14
 accepted: 2026-12-14
 supersedes: []
 superseded-by:
-related: [HOMELAB-ADR-0002, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0006, BUILD-ADR-0001, BUILD-ADR-0002, BUILD-ADR-0003]
+related: [HOMELAB-ADR-0002, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0006, BUILD-ADR-0001, BUILD-ADR-0002, BUILD-ADR-0003, HOMELAB-ADR-0011]
 ---
 
 # HOMELAB-ADR-0009 — Third-party source dependencies
@@ -19,7 +19,7 @@ related: [HOMELAB-ADR-0002, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0006
   (HOMELAB-ADR-0002). A build must use verified, pinned sources without resolving or updating
   dependencies against a registry (HOMELAB-ADR-0005).
 - One planner must see the whole dependency graph (BUILD-ADR-0001 through BUILD-ADR-0003).
-  The bootstrap must still build the store and engine from pinned archives without a build engine
+  The seed must still build the store and engine from pinned archives without a build engine
   or a package manager, and recovery must be possible offline (HOMELAB-ADR-0006).
 - This policy covers source inputs to projects, not the package recipes in `packages/` selected
   by system compositions (HOMELAB-ADR-0004).
@@ -41,14 +41,14 @@ related: [HOMELAB-ADR-0002, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0006
 - Record any required probe result as an explicit value for the relevant platform and toolchain,
   including the Rust `--cfg` and feature values. Never run `build.rs`, use the `cc` crate or run
   `autocfg`-style probes at build time. Cargo, opam and Dune neither plan nor run the build.
-- Fetch only declared pinned archives, into an explicitly configured cache outside the checkout
-  keyed by archive SHA-256. Verify the SHA-256 on fetch and before use from the cache; reject a
+- The package system owns the pins and fetches (HOMELAB-ADR-0011): only declared pinned archives,
+  into an explicitly configured cache outside the checkout keyed by archive SHA-256. Verify the SHA-256 on fetch and before use from the cache; reject a
   mismatch before extraction. Targets consume verified, unpacked sources as declared inputs.
   Only declared archive fetches may use the network; no build queries a registry to resolve pins.
-- A separate, explicit pin-update procedure verifies the new archives and reviews the resulting
-  closure and recipes before committing changes. Building never changes a pin or selects an upgrade.
-- The bootstrap seed builds everything linked into `hlab-build`, including through the store,
-  from the same pins and archives without invoking the build engine.
+- A separate, explicit pin update, of the package system, verifies the new archives and reviews
+  the resulting closure and recipes before committing changes. Building never changes a pin or selects an upgrade.
+- The seed builds everything linked into `hlab-build`, including through the store, from the
+  same pins and archives, which it fetches by itself, without invoking the build engine.
 - Each consuming project's ADR closes its third-party list (HOMELAB-ADR-0005). Test-only
   dependencies follow the same rules and are never linked into installed artifacts.
 - The owner reviews the recorded licence terms for the chosen use and linking mode, and checks
@@ -76,5 +76,5 @@ related: [HOMELAB-ADR-0002, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0006
 - Review pin evidence, licence terms, explicit configuration and graph closure against project ADRs.
 - Trace a cold fetch; corrupt a cached archive and check refusal. With verified archives present,
   rebuild with networking disabled and conflicting native manifests; the build graph and pins must not change.
-- Bootstrap on clean Linux and check the self-rebuild uses the same pins. Inspect installed
+- When the seed changes, check that it reads the same pins as the build. Inspect installed
   targets' link graphs for test-only dependencies.

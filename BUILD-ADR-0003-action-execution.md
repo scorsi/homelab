@@ -8,7 +8,7 @@ created: 2026-12-11
 accepted: 2026-12-11
 supersedes: []
 superseded-by:
-related: [BUILD-ADR-0002, HOMELAB-ADR-0004, HOMELAB-ADR-0005, CONTENT-ADDRESSED-STORE-ADR-0001, CONTENT-ADDRESSED-STORE-ADR-0003]
+related: [BUILD-ADR-0002, HOMELAB-ADR-0004, HOMELAB-ADR-0005, CONTENT-ADDRESSED-STORE-ADR-0001, CONTENT-ADDRESSED-STORE-ADR-0003, HOMELAB-ADR-0011, TEST-ADR-0001]
 ---
 
 # BUILD-ADR-0003 — Execute actions inside the build engine
@@ -17,7 +17,7 @@ related: [BUILD-ADR-0002, HOMELAB-ADR-0004, HOMELAB-ADR-0005, CONTENT-ADDRESSED-
 
 - A planned action has concrete inputs, a toolchain, a platform, options and an environment.
   Running it requires neither build declarations nor knowledge of the backend.
-- Execution must work during the bootstrap, with an embedded store and no service.
+- Execution must work on a host that has no service: the store is embedded.
 - Other components (the package manager, later services that compile) need builds too; their results
   must be validated exactly like a developer's.
 
@@ -45,8 +45,9 @@ related: [BUILD-ADR-0002, HOMELAB-ADR-0004, HOMELAB-ADR-0005, CONTENT-ADDRESSED-
   and return a **provisional result**. Only validation makes it a build result.
 - A failed step, a signal or a missing declared output is an execution error. Report the status
   and the end of the diagnostic stream; a failing tool never ends the engine's process.
-- A test has two cacheable actions: compile the executable, then run it using its output reference,
-  declared runtime inputs and the runtime's identity. A failed run leaves the compilation reusable.
+- A test native to a language is compiled by an action, whose output is its executable. The engine
+  runs no test: the test product runs that executable (TEST-ADR-0001), so a run that fails leaves
+  the compilation reusable.
 - Every request and outcome is appended to an execution trace, so tests can count what ran.
 - Any component that needs a build goes through the build engine and the same result validation.
 
@@ -69,11 +70,12 @@ related: [BUILD-ADR-0002, HOMELAB-ADR-0004, HOMELAB-ADR-0005, CONTENT-ADDRESSED-
 
 ## Verification
 
-- Build a library and run its tests with the configured toolchain, with a failing host compiler
-  first on `PATH`.
+- Build a library and its test executables with the configured toolchain, with a failing host
+  compiler first on `PATH`.
 - Run concurrent builds on the same effective scratch: their action executions do not overlap.
   Check that path aliases cannot expose protected paths to cleanup and that a read-only toolchain works.
-- Fail the test run, then retry with unchanged compile inputs: the compilation is reused.
+- Have the test product run a test that fails, then ask again with unchanged compile inputs: the
+  compilation is reused.
 - Force a nonzero tool exit and a missing output; neither attempt is reported as successful, and the
   engine continues with independent targets.
 - Read a successful output back through the store. Reject the attempt and check that the object is

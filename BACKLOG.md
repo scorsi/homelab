@@ -8,8 +8,8 @@ not yet decided. Future projects are named by role; each gets its name when it i
 
 ## First path (milestone order)
 
-Bootstrap → content-addressed store → the build engine builds and tests the store → the package
-manager installs the build engine (first package) → a VM image built by the image builder → the
+Seed → content-addressed store → the build engine builds the store, and the test product tests
+it → the package manager installs the build engine (first package) → a VM image built by the image builder → the
 generation manager switches the VM between generations and back → delivery to an already installed VM.
 
 ## Content-addressed store and store daemon
@@ -28,8 +28,8 @@ generation manager switches the VM between generations and back → delivery to 
 ## Build engine
 
 - First success criterion, in a clean workspace:
-  - build the content-addressed store and run its tests;
-  - run again with identical inputs and observe reuse;
+  - build the content-addressed store, and have the test command run its tests;
+  - run both again with identical inputs and observe reuse;
   - change only a test, and observe that nothing independent of it is recompiled.
 
 ## Package manager, base system and image builder
@@ -85,8 +85,8 @@ generation manager switches the VM between generations and back → delivery to 
 
 ## Forge and CI
 
-- CI builds and tests through the build engine, exactly like the developer. There is no pipeline file
-  per product.
+- CI builds through the build engine and tests through the test command, exactly like the
+  developer. There is no pipeline file per product.
 - In a pull request: validation, plus a plan per host and per generation in the style of a Terraform
   plan, with nothing activated.
 - After merge: the affected deployments are applied for the merged revision.

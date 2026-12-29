@@ -82,6 +82,6 @@ The build engine checks that:
 - no dependency points to a higher layer, except a declared exception;
 - `packages/` holds only package recipes.
 
-Run-time dependencies are reviewed until they are declared. The bootstrap and the offline recovery
-exercise (HOMELAB-ADR-0006) need no project of `infrastructure/` or `applications/` to rebuild
-`foundation/` and `system/`.
+Run-time dependencies are reviewed until they are declared. Building `foundation/` and `system/`, after a seed
+or in the offline recovery exercise (HOMELAB-ADR-0006), needs no project of `infrastructure/` or
+`applications/`.
