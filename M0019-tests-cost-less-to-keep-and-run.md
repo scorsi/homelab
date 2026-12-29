@@ -1,0 +1,285 @@
+---
+id: M0019
+title: The tests cost less to keep and to run again
+status: proposed
+products: [TEST, BUILD, PACKAGE, CONTENT-ADDRESSED-STORE, SEXP-LANG]
+adrs: [HOMELAB-ADR-0008, HOMELAB-ADR-0010, HOMELAB-ADR-0011, TEST-ADR-0001, TEST-ADR-0002]
+created: 2026-12-29
+opened:
+closed:
+reference-revision:
+---
+
+# M0019 — The tests cost less to keep and to run again
+
+**Order**: this entry comes after M0018 and before M0008. The index lists it at its place.
+
+**What this entry is.** A trace, kept so that it can be opened as it is. On 2026-12-29 the owner
+commissioned an independent audit of the tests, made on the code alone at `main` `9cf947da`.
+M0017 was under way. The owner asked that everything it cites be logged in a proposed entry, to
+be opened if he is still not satisfied after M0018: « Peux-tu logger un peu tout ce qui est cité
+dans une milestone m0019 en proposed pour le moment, je voudrais garder une trace et l'ouvrir si
+je ne suis toujours pas satisfait après m0018. corrige ce qui te semble pertinent maintenant
+durant m0017 ou à la fin. » The section "The log" gives every finding, with what was checked and
+where it went. The rest of the entry is the work that was left for here.
+
+## Goal
+
+A person who changes a test, or who reads one that fails, meets one copy of each helper and of
+each module, and an error that says why. A full run is shorter. **No test is added for its own
+sake, and the lines of test support go down.**
+
+**Why.** The owner, 2026-12-29: « En fait globalement, je trouve qu'il y a eu beaucoup trop
+d'écriture de tests (y'a presque 2x plus de lignes tests/fixtures/cases/action... que de code en
+lui-même)... et ça a un coup énorme aujourd'hui d'où cette milestone: on passe une heure facile à
+itérer sur une seule ligne de code modifiée quelque part dans le repo, ce n'est pas viable du
+tout. »
+
+**The numbers behind it.**
+
+- **Volume**, by the audit's count at `9cf947da`, of lines with blanks and comments: 31,640 of
+  implementation in 212 files; 53,415 of tests and their direct support, 1.69 times; 77,130
+  with the testkits and the declarations, 2.44 times. For the test product alone: 9,638 of
+  implementation, 16,310 of tests, 19,076 of testkit. Not recounted since.
+- **Time**, measured on the workstation at `37cd339d`: a full run from nothing took about 37
+  minutes; the 204 scenario runs about 18.5, the suites of the harness about 9.5, the package
+  and test products with their native tests about 4, the language about 3
+  (`8e66b1bf:M0017-test-command-runs-only-what-changed.md:156-159`, `:224-231`).
+- **Where the hour came from**, by the audit: 201 of the 205 scenario runs that the script
+  asked carried a copy of the whole repository, so one edited line changed their keys. That is
+  M0017's subject, not this entry's.
+
+**An opinion of the orchestrator of M0017, recorded as an opinion.** Once the copies are narrow,
+what is left to gain on a change of the engine, which runs many scenarios again by right, is
+**runs in parallel**: 204 runs go one after the other, at about 5.5 s each, on a machine of 12
+threads, and TEST-ADR-0002 leaves parallel runs open
+(`db78b097:TEST-ADR-0002-scenarios-declarations-planning-and-runner.md:180`). And the heaviest
+writing of tests still ahead is M0018's port of about 770 cases of the harness into scenarios;
+the cheaper alternative, running the suites as they are under `hlab-test`, is what
+HOMELAB-ADR-0011 rejects today
+(`db78b097:HOMELAB-ADR-0011-three-systems-and-the-seed.md:65`).
+
+## Scope
+
+In, as six steps. **Each step ends on a revision that `hlab-test` passes and can be landed
+alone; the entry can be cut after any of them.**
+
+1. **One protocol of the box.** The start of the box, the check of its streams, `root`, and
+   the reading of a line of `list` are written three times, in the support namespace of the
+   build product, of the package product and of the store, and the three cut a line of `list`
+   by three rules: at ` link ` first, at the suffixes first, at the first space
+   (`37cd339d:system/build-systemtest/tests/modules/cases.sexp:18-66`;
+   `37cd339d:system/package-systemtest/tests/modules/cases.sexp:15-40`;
+   `37cd339d:foundation/content-addressed-store/tests/modules/cases.sexp:10-50`). They become
+   one public namespace of `system/test-testkit`, which has no `modules/` today, and the three
+   copies go. A test file and what it loads belong to the test system wherever they lie
+   (`db78b097:HOMELAB-ADR-0010-imports-and-artifact-dependencies.md:39-43`). The interpretation
+   of a build report or of a package transaction stays in its product.
+2. **A row that fails says why.** The package product's `for-row` turns every error into a
+   false assertion with a message, and loses its category, its data and its cause
+   (`37cd339d:system/package-systemtest/tests/modules/cases.sexp:500-504`); the build product's
+   `with-row` raises it again with all three
+   (`37cd339d:system/build-systemtest/tests/modules/cases.sexp:534-541`). One helper, the
+   second behaviour, for both.
+3. **Native support written once in its project.** Lines 2 to 72 of
+   `system/test-runner/tests/declaration_test.ml` and of `report_test.ml` are the same; four
+   drivers of the language hold the same 46 lines (`37cd339d:foundation/sexp-lang/tests/reader_test.ml:82-127`,
+   `eval_test.ml:377-422`, `kernel_test.ml:169-214`, `module_test.ml:507-552`). Each becomes a
+   private support module of its project. The corpora, the grammars and the expected places of
+   errors of each driver do not move. **And no namespace that bears a test is required for its
+   helpers**: `build.case.store` and `build.case.crate-chain` require `build.case.test-stages`
+   (`37cd339d:system/build-systemtest/tests/modules/case/store.sexp:2-3`, `crate-chain.sexp:2`),
+   so an edit of that test runs three scenarios again; the helpers move to a namespace without
+   a test.
+4. **The copied modules go.** Thirteen files are byte-for-byte copies of modules of other
+   projects, 5,183 lines: eight under `system/build-engine/tests/repository-inputs/`, three
+   under `system/test-engine/tests/fixtures/`, two under
+   `system/test-runner/tests/fixtures/sexp-lang/`. They exist because a native test reads local
+   sources alone (`37cd339d:system/build-engine/docs/build-files.md:489`). After M0018 a native
+   test is a run of the test command with declared inputs: this step lets such a run be given
+   the exports of a target of another project, as `sexp-lang:library-modules`
+   (`37cd339d:foundation/sexp-lang/build.sexp:13-23`), at stated paths, and removes the copies.
+   A module that is made different on purpose stays.
+5. **Removals, regroupings, and one page of conventions.** Each removal names the proof that
+   stays, the fault that the removed check found, and shows that proof finding it. The
+   candidates are in the log. The page says where a fixture goes by who gives it and who reads
+   it: a corpus of cases, a known-answer vector, a datum of one native test, a fixture of a
+   scenario, a program of a testkit.
+6. **The time of a full run.** First measured apart: the planning, the files and bytes
+   materialized, the programs started, the bodies of the tests. Then, if the measure says so,
+   runs of one request in parallel, which is a decision of its own: the work directory, the
+   locks, the signals, the logs and the tests of timing all meet it.
+
+Out:
+
+- **Any test that the audit proposes to add**: they are in the log, each marked "not taken". One
+  is taken up only when a defect shows that it would have found.
+- **The port of the harness, and whether its matrices are kept**: M0018.
+- Rewriting a native test as a scenario; changing a corpus of the language or its generator.
+- A structured output of `box list`: a new format with its tests. Step 1 makes the three
+  readings one; the page of step 5 states the limit of that one.
+- A selection of what a scenario copies that the test command would compute from the build
+  graph: M0017 puts it out of scope and nothing here brings it back.
+
+## Prerequisites
+
+- M0018 closed.
+
+## Contracts to settle
+
+At opening:
+
+- the name and the visibility of the shared namespace of step 1, and whether the helper of
+  step 2 lives in it or in `test.scenario`;
+- how the run of a native test is given the exports of another target (step 4): on what M0018
+  left of "what a test target reports with its executable";
+- **whether runs go in parallel** (step 6): TEST-ADR-0002 leaves it open. It is a decision of
+  the owner, in a record, before any code.
+
+## Acceptance criteria
+
+1. The protocol of the box is written once, in a namespace that every scenario project
+   requires. No project has a copy of it, and no second rule cuts a line of `list`.
+2. A row that fails reports its words, and the category, the data and the cause of the error
+   that failed it. Shown once, in a scenario of each product, on three planted failures: a
+   wrong nested equality, a file that is not there, a command that fails.
+3. No file of the repository is a byte-for-byte copy of a module of another project. One that
+   stays is listed in this entry with its reason.
+4. The entry gives, at its opening and at its closing, the lines of test support, of
+   declarations and of copied modules, by a count that the repository can replay. The second is
+   lower. Every check that was removed is listed with the proof that stays and the planted
+   fault that this proof found.
+5. The entry gives the time of a full run from nothing on the workstation, and where it goes,
+   at its opening and at its closing. If runs in parallel landed: the verdicts are the same,
+   and the time is lower.
+
+## Invariants
+
+| Invariant | Source | Check |
+|---|---|---|
+| The test system alone tests | HOMELAB-ADR-0011 | Criteria 1 and 3: what is shared is a namespace or an artifact, never a second launcher |
+| A kept pass is trusted on its key alone | HOMELAB-ADR-0011 | Criterion 3: a module that a test reads is an input of its run |
+| A required choice is never implied | `AGENTS.md`, "No defaults" | Criterion 1: the shared namespace takes a path and a timeout, and gives none |
+| A removal names the proof that stays | this entry | Criterion 4 |
+
+## Build and test
+
+The installed build engine builds; `hlab-test`, run on the workspace, tests. The seed is
+unchanged.
+
+## Demonstration
+
+Make one row of a scenario of the package product fail: its report gives the row, the category
+and the data. Edit `modules/core.sexp` of the language: the unit tests of the test engine run
+again on it, and no copy has to be refreshed. Run `hlab-test` from nothing and read where the
+time went.
+
+## Evidence
+
+None yet.
+
+## Divergences
+
+None identified.
+
+## Known limitations
+
+- The numbers of the audit were measured by it and not replayed, but where the log says
+  "read" or "compared".
+- Step 4 rests on a contract that M0018 settles; if M0018 leaves a native test with local
+  inputs alone, step 4 opens that contract again.
+- Step 6 may end on a measure and a decision not to go further.
+
+## The log
+
+Every finding and proposal of the audit, and what became of it. **State as of 2026-12-29**: the
+corrections that M0017 makes are named by their unit, and their revisions are added here when
+they land. "Read" means that the designer of M0017 read the code cited; "compared" that the
+files were compared byte for byte; "not checked" that the claim is the audit's alone.
+
+### Corrected or planned in M0017
+
+| Finding | Checked | State |
+|---|---|---|
+| 201 of the 205 scenario runs of the script carry the whole repository; 74 scenarios and 211 tests have a copy | read, on the declarations | **M0017**: a content names what it copies, then each scenario is narrowed (its criteria 12 to 14) |
+| The build configuration is given to 138 tests and its bytes were in no key | read | **M0017**, second landing: `2416f396`, with its vectors `06a91120` |
+| Six scenarios were asked by hand only, and nothing in a declaration said so | read | **M0017**, second landing: the field `:asked`, `3fa9bb27`; a run by name is never kept |
+| The suite `labels` reads `(defscenario ` at the start of a line as text: an indented scenario is evaluated and not counted (`37cd339d:system/test-testkit/src/labels/labels.ml:34`, `:49-53`) | read | **M0017**: the suite and the three lists go; a request without a label asks by evaluation |
+| A vector file emptied of its lines passes: `read_vectors` returns an empty list (`37cd339d:foundation/sexp-lang/tests/value_test.ml:1295-1304`); the audit lost 1,348 checks of 1,467 with status 0. The same hole in the package manager's corpus reader (`37cd339d:system/package-manager/tests/native_test.ml:52-57`), found while reading | read; the second not reproduced | **M0017, now**: each refuses a file that gives nothing, naming it |
+| The two negative controls of `boundary-real` accept a failure of any cause (`37cd339d:system/build-systemtest/tests/modules/case/boundary-real.sexp:107-122`) | read. Narrower than stated: both programs pass just before, and the product's refusal is asserted with its text in `ocaml-discovery` (`case/ocaml-discovery.sexp:234-246`) | **M0017, now**: each control also holds the words of the refusal |
+| The test host of the language, started as its guide says, visits a scenario namespace and fails to load it (`37cd339d:foundation/sexp-lang/tests/lang_test.ml:86-107`; `docs/library.md:578-586`) | read. A false red by hand: the six targets name their files | **M0017, now**: the host takes the files named `*-test.sexp` |
+| Explicit profiles of declaration: one shared map and `assoc`; by the audit 960 lines become 631 and the 69 evaluated records are equal | the form exists (`37cd339d:system/test-testkit/src/acceptance/contract.ml:248-249`) | **M0017, with the narrowing**: a commit of its own for each test file, proved by a request that is all hits on the same keys |
+| Copies finer than a project: two documents for `published-table`, two vector files for the package product's `vectors`, 24 specimens for `inspector`, ten pairs for `host-parameters` | read | **M0017, with the narrowing**: by a `files` target or a named fixture, where one does it |
+| `distribution` holds one test that reads no workspace and one that reads two, in one namespace (`37cd339d:system/build-systemtest/test.sexp:73-98`) | read | **M0017, with the narrowing**: split, the test in a namespace of its own |
+| Two `files` targets of the package product are named by nothing (`37cd339d:system/package-systemtest/build.sexp:31-42`) | read | **M0017, with the narrowing** |
+| `report` and `declaration` each get the six vector files of the runner, 6.3 MB of which one reads none (`37cd339d:system/test-runner/build.sexp:38-43`) | read | **M0017, at its end**: each names its own |
+| `tool/candidate` writes the node vectors a second time (`37cd339d:system/package-systemtest/tests/modules/case/tool.sexp:247-253`); `vectors` compares them byte for byte | read | **M0017, at its end**: removed; the check of the final line feed moves to `vectors` |
+| `absent?` of `build.case.test-stages` is used by nothing | read | **M0017, at its end**, with any other helper that the narrowing finds unused |
+| Stale texts: a record cited as proposed; the README of the test engine on `Test_plan` and `Test_request`; 45 scenarios where 47 copy | the first read | **M0017**: `84be16b3`, `37cd339d`; the README at its end; the count is in its Divergences |
+| The cost of each scenario with what it alone checks | — | **M0017, at its end**: promised to the owner, for him to prune |
+
+### Held by M0018, to read when it opens
+
+Facts and opinions of the audit that bear on M0018. They are recorded here and change nothing
+of that entry.
+
+| Finding | Checked |
+|---|---|
+| 50 native targets by the audit's count, which are neither 50 assertions nor 50 processes: one Rust binary runs 38 tests, one OCaml target gave 491 passes. A count of native tests needs its unit | not recounted |
+| Removing the harness is not a net gain of its 19,076 lines of testkit: the box and the tracer stay, and what its cases check must live somewhere | not checked |
+| Porting its OCaml into the language line for line would be a bad migration: keep in narrow tools what needs system code, and the assertions in scenarios | opinion |
+| 681 of its 770 cases are three matrices of faults (`37cd339d:system/test-testkit/src/checks.ml:3-6`). The audit would keep them; the owner finds the volume of tests too high | read |
+| `ordered-steps` and `fresh-environments` are subjects of the test product whose proof is in the harness, which reads their reports (`37cd339d:system/test-testkit/src/acceptance/runs.ml:346-349`): they belong with it | read |
+| In the suite `acceptance`, a case written and left out of the list of the order is never run, and the count stays 19 (`37cd339d:system/test-testkit/src/acceptance/acceptance.ml:4-22`) | read |
+| A second text reader of test files, for six scenarios, wants `(defscenario NAME` at the start of a line and one literal vector after `:tests` (`runs.ml:281-338`): it goes with the harness | read |
+| Between the removal of the script and the end of M0018, the suites that test the test command are run by hand: the audit calls it the most fragile point of the transition. The owner decided the early removal | — |
+
+### Left for this entry
+
+| Finding | Checked | Step |
+|---|---|---|
+| Three readings of `box list` and three copies of the box's wrappers | read | 1 |
+| `same-tree` compares structure, bytes, link targets and the owner's execute bit: it does not show that nothing was written, which an assertion of the package product says with it | not checked | 1: rename the assertion |
+| `for-row` against `with-row`: 84 and 258 calls by the audit | read | 2 |
+| The 71 lines shared by two drivers of the runner; the 46 lines shared by four of the language; 60 more shared by two | compared; the last not checked | 3 |
+| Namespaces that bear a test and are required for their helpers: `build.case.test-stages`; `bootstrap.zig-real`, required by four namespaces | read | 3 |
+| `build.cases` is 1,081 lines for 107 tests: split it by use, without a facade that requires all | `wc -l` | 3, if the measure of step 6 shows that its edits cost |
+| The 13 copied modules, 5,183 lines | compared | 4 |
+| The five of them that belong to the test product have no automatic comparison with their originals | not checked | 4: removing them is the answer, not a comparison |
+| Four refusals of ELF files, each a run of its own, beside five in a table: four starts and four verdicts fewer if joined | not checked | 5 |
+| `evaluate` written in two cases; identical calls of the store's tool | not checked | 5 |
+| One of two identical entries `a#b` of the reader's corpus | not checked | 5; the audit itself says it is not worth a commit |
+| Four test files above 1,000 lines, to cut by phase | — | 5, comfort |
+| A convention of places; a table in each rules project from an entry point to the corpus and the scenario that try it | — | 5 |
+| A native target that declares a glob of corpus files and opens one by name (`37cd339d:system/package-manager/build.sexp:44-45`): a second file would do nothing | read | 5: read the directory, as the engine's driver does |
+| A file `*-test.sexp` of the language that no target lists, and a namespace under `tests/modules` that no scenario names, are run by nothing, and nothing says so (`37cd339d:system/test-engine/src/test_plan.ml:296-304` sees loaded namespaces alone) | read | 5: the planner of a request without a label reports them |
+| In the package product's fault matrices, each repetition starts the box to ask for a root that it already knows | not checked | 6, after the measure |
+| `check-build` builds the set of the asked keys once for each hit | not checked | 6 |
+| Follow apart the planning, the files and bytes materialized, the programs started and the bodies | — | 6 |
+| Runs in parallel | — | 6, after a decision |
+
+### Not taken
+
+Each is a test or a contract that the audit proposes to add. None is taken unless a defect shows
+that it would have found.
+
+| Proposal | Why not |
+|---|---|
+| A witness repository with an independent list of expected scenarios | a fixture and a test; the report of step 5 is smaller |
+| Five variants for each corpus reader: missing file, no byte, comments alone, an extra file, a bad last line | the correction of M0017 refuses the empty file; the reads refuse the others |
+| Versioned families of errors, so that a removed row of a vector file is seen | a new contract; a legitimate removal must stay possible, as the audit says |
+| A structured mode of `box list` | a new format |
+| A table of the argument errors of `hlab-package` | new tests |
+| A marker of readiness for each participant of the store's concurrency test; a distinct diagnostic when its crash test misses its window; the count of skipped tests of extended attributes | new tests or new output |
+| Planted errors on the branches of the vocabulary corpus | new tests |
+| Shared samples of build reports between the package and test products | a new corpus; two independent writers are the point |
+| One cleaning abstraction for the three `test_support.ml` | the audit itself warns: their guarantees differ |
+| A check with a toolchain replaced at the same path | what a toolchain root holds enters a key with toolchains as packages, M0011 |
+| An option that forces a real run | a configuration whose index of passes is new already does |
+| Removing the repeated numeric vectors while the test runs | the audit measured it slower: 7.63 s against 6.31 s. Not to be tried again |
+
+## Unblocks
+
+Nothing waits for it.
+
+## Review

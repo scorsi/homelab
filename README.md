@@ -26,6 +26,7 @@ the `adr` branch.
 | [M0007](./M0007-scenario-tests-in-the-common-language.md) | Scenario tests in the common language | BUILD, TEST, SEXP-LANG, CONTENT-ADDRESSED-STORE, PACKAGE | closed |
 | [M0017](./M0017-test-command-runs-only-what-changed.md) | The test command, run on the workspace, runs again only what changed | TEST, BUILD, PACKAGE | opened |
 | [M0018](./M0018-native-tests-run-by-the-test-command.md) | The test command runs every test, the native ones and those of the test product itself | TEST, BUILD | proposed |
+| [M0019](./M0019-tests-cost-less-to-keep-and-run.md) | The tests cost less to keep and to run again | TEST, BUILD, PACKAGE, CONTENT-ADDRESSED-STORE, SEXP-LANG | proposed |
 | [M0008](./M0008-build-rules-in-the-common-language.md) | Build rules written in the common language, starting with Zig | BUILD | proposed |
 | [M0009](./M0009-shell-free-distributions-and-rootfs-tests.md) | Shell-free relocatable distributions and isolated rootfs tests | BUILD, PACKAGE, TEST | proposed |
 | [M0010](./M0010-third-party-recipes.md) | Third-party recipes under packages/ | BUILD, PACKAGE | proposed |
