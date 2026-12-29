@@ -153,11 +153,95 @@ Install `hlab-test`. Run it in the workspace; run it again; edit one fixture and
 
 ## Evidence
 
-None yet.
+- **First advance of `main`** (`9cf947da` to `37cd339d`, documentation only): the orchestrator ran
+  `sh bootstrap/gate.sh WORK` from a clean checkout of `37cd339d` on `shosai` (NixOS, Linux 6.18.66,
+  x86-64), from 2026-12-29 12:21:26 to 12:58:17 CET. Exit status 0, nine lines ending in `passed`;
+  the journal showed no suspend or system temporary-directory cleanup during the run.
+  `claude-sonnet-5-6` wrote the changes in `84be16b3` and `37cd339d`. `gpt-6.2-sol` reviewed them;
+  the orchestrator checked the last three corrections in the diff, which the reviewer did not reread.
+- **First engine installed**: `gpt-6.2-sol` replayed the host procedure written by `claude-fable-5-2`
+  (`9e5cefb4:system/test-cli/docs/host.md:122-195`) from a clean checkout of `37cd339d` on the same host.
+  `hlab-package` installed both commands under `~/.local/state/hlab/installed/1`. The second identical
+  `hlab-build build` request for `--product build` exited 0: 132 hits, no executions. Not verified by another agent.
+
+No acceptance criterion has evidence yet.
 
 ## Divergences
 
-None identified.
+- **Opened by the owner on 2026-12-29**: « J'ai opened M0017 btw ». The entry and index record
+  the opening (`59b0137c:M0017-test-command-runs-only-what-changed.md:1-9`; `59b0137c:README.md:27`).
+- **Host directories**, 2026-12-29: « `~/.local/state/hlab/`: c'est bien ». The first engine is
+  installed there (Evidence); reinstalling there when a landing changes a command is the orchestrator's reading.
+- **No implied whole workspace**, 2026-12-29: « « Tout le workspace » peut-il rester une forme implicite: non, explicite. »
+  Contents name projects, root entries and fixtures (`d88cf1de:TEST-ADR-0002-scenarios-declarations-planning-and-runner.md:92-100`).
+  Criterion 14 reads as “name every layer or every project”; the entry will list each such scenario and its reason.
+- **A fixture is named**, 2026-12-29: « oui s'il le faut il faut étendre et edit in-place l'adr TEST-ADR-0002, car c'est une erreur dedans plus qu'un amend. »
+  TEST-ADR-0002 was revised in place to let a scenario name a fixture from its test file's `fixtures/` directory
+  (`d88cf1de:TEST-ADR-0002-scenarios-declarations-planning-and-runner.md:92-100`); the index
+  flags the wording pending the owner's review (`d88cf1de:README.md:35`).
+- **The seed is outside workspace runs**, 2026-12-29: « bootstrap/ entier dans chaque run qui construit: non, bootstrap c'est une seed pour amorcer seulement, ça ne doit pas être prit dans les tests! »
+  Workspace runs do not copy the seed (`d88cf1de:TEST-ADR-0002-scenarios-declarations-planning-and-runner.md:105-110`).
+  Also on 2026-12-29: « 2. Pourquoi les runs ont-ils besoin des pins ? Ok, au plus simple. » The orchestrator's reading
+  adds a separate `:request :toolchains` content to “its project and what that project depends on”
+  in Scope: it gives a run that builds the toolchain declaration and pin manifests, and nothing
+  else under `bootstrap/`. The test product holds this convention until toolchains are packages;
+  the pins stay where the engine's catalog format requires them (`37cd339d:system/build-engine/docs/formats.md:100-105`).
+- **Discovery is unchanged; the checkout holds nothing private**, 2026-12-29: « La découverte dans un checkout : ouais d'ailleurs tu peux delete passation-locale. Fait comme tu suggères. »
+  The orchestrator deleted the Git-ignored private directory at the root on the owner's word;
+  the three commands still list every real directory under the root except those named `.git`
+  (`781c4a06:system/test-cli/docs/cli.md:48-62`).
+- **Tests of the command's new behaviour**, 2026-12-29: « Où vivent les tests du nouveau comportement de la commande ? au plus simple. »
+  The orchestrator's reading is to add rows to existing harness cases and use native unit tests.
+  Also on 2026-12-29: « "Tests du nouveau comportement : au plus simple": je précise que c'est temporaire puisque ça va être delete dans M0018 right? »
+  The rows leave with the harness in M0018, when its cases become scenarios; the unit tests stay.
+- **The switch is early**, 2026-12-29: « La bascule tôt, à l'étape 3 plutôt qu'à la fin ? Oui ok. »
+  The script goes at the landing that changes the request; the `hlab-test` built there judges
+  the landing from nothing, with the five builds and nine suites run by hand.
+- **`handoff` and criterion 4**, 2026-12-29: « 3. handoff, c'est quoi ? Ok, il faut faire en sorte (comme tous les tests en fait) que ça ne se lance que quand c'est nécessaire. »
+  `handoff` checks that the build engine reproduces itself byte for byte while building the
+  build product and store, and checks reuse (`9cf947da:system/build-systemtest/tests/modules/case/handoff.sexp`).
+  Each scenario, including `handoff`, copies only what it needs. Criteria 4 and 14 cannot both
+  hold as written while a scenario copies every project, enclosing their fixtures and namespaces;
+  the orchestrator's reading, reported to the owner, is “every other run is a hit, but those of
+  the scenarios whose copy holds the edited file”.
+- **The store's ownership program**, 2026-12-29: « 4. Qu'est-ce qui bloque l'automatisation du programme d'ownership ? Et le backend nspawn résoudrait ça? Sinon on delay pour le moment, avec une note qu'il faudra le porter plus tard. »
+  The orchestrator's reading is to defer automation and have whoever changes what it checks run
+  it by hand; it is to be ported later to a backend whose environment can give a file a second
+  owner. The open choice from the M0007 review goes with it: fail or skip without subordinate IDs
+  (`59b0137c:M0007-scenario-tests-in-the-common-language.md:1685-1688`).
+- **What an environment does not see**, 2026-12-29: « 5. Ce qu'un environnement ne voit pas : pour et contre Je penche également pour la 3ème option perso. »
+  The orchestrator's reading is that only `hidden-path` lines add to the paths hidden for the
+  request, and the command refuses a configuration whose lines do not cover itself, the build and
+  package configuration files, and the directories of the installed executables. At its next revision,
+  TEST-ADR-0001's “nor those that the configuration states” is to specify “as paths to hide”
+  (`d88cf1de:TEST-ADR-0001-test-runs-classes-and-reuse.md:124-126`).
+- **Three proposals accepted**, 2026-12-29: « le reste ok. » The orchestrator's reading is that
+  a request without a label is refused if it finds no scenario to run, and prints one line for
+  each `:by-name` scenario it leaves out; the harness run by hand is given a clean worktree.
+- **What goes with the script**, 2026-12-29: « le reste ok. » The orchestrator's reading is that
+  this also covers the designer's list: the clean-checkout refusal and `HEAD` archive, the seed's compiler tripwires and
+  empty `HOME` and `TMPDIR`, ordered steps and fail-fast sequencing, routine runs from nothing,
+  native tests compiled by the seed's engine, the hidden seed request and its two rows, the host
+  program preflight, per-step logs, and `bootstrap:gate-order` (`37cd339d:bootstrap/gate.sh`).
+- **Frozen entry discrepancies**: 74 of 78 scenarios copied the workspace at `9cf947da`, including
+  47 of 51 in `build-systemtest`: 45 share the workspace content directly or through its traced
+  variant, plus `distribution` and `inspector` (`9cf947da:system/build-systemtest/test.sexp`).
+  The other declarations are in `9cf947da:bootstrap/test.sexp`, `9cf947da:system/package-systemtest/test.sexp`,
+  `9cf947da:foundation/content-addressed-store/test.sexp` and `9cf947da:foundation/sexp-lang/test.sexp`.
+  Criterion 5 needs an edit that changes artifact references: identical bytes give a hit
+  (`d88cf1de:TEST-ADR-0001-test-runs-classes-and-reuse.md:171-176`). Criterion 12 needs a source
+  from which no placed artifact is built, then a root document no scenario copies. Criterion 7
+  needs a second configuration hiding the toolchain roots (`37cd339d:system/test-cli/docs/landing.md:98`).
+  “Carried from M0007” omits the fail-or-skip choice above and two TEST-ADR-0001 leftovers:
+  “once for each project whose tests are asked” versus a retry per scenario to locate a refusal
+  (`9cf947da:system/test-engine/docs/planning.md:233-237`), and the `related` line missing
+  HOMELAB-ADR-0010 and HOMELAB-ADR-0004. Front matter omits CONTENT-ADDRESSED-STORE and SEXP-LANG
+  from `products`, and HOMELAB-ADR-0006 and HOMELAB-ADR-0010 from `adrs`.
+- **Probe for M0018**: `claude-agent/opus` ran the test command built from `37cd339d` inside a process
+  backend environment on `shosai`: `ordered-steps` passed and then hit on the same key;
+  `fresh-environments` also passed. No host setting changed and nothing landed. The probe did not
+  establish tracing of the inner command, inner `hlab-package` execution, or failure, timeout and
+  kill handling for inner runs.
 
 ## Known limitations
 
@@ -174,6 +258,16 @@ None identified.
 - The test command and the runner come from one revision (TEST-ADR-0002): a workspace that
   changes the interface between them is tested by the `hlab-test` that it builds, installed
   first.
+- A file change under any watched directory in a checkout while a build runs fails the request
+  (`inputs-changed`). The engine watches every directory it discovers, including `adr/`, `docs/`
+  and `milestones/` under the owner's checkout (`781c4a06:system/test-cli/docs/cli.md:48-61`).
+- Git-ignored files inside a named project are copied and tested: the workspace as it is.
+- A scenario that copies a project whole runs again when any file in that copy changes.
+- After the switch nothing automatically starts the store's ownership program.
+- A request without a label evaluates every test file, including `bootstrap/test.sexp`; a
+  refused `defscenario` there refuses any such request.
+- An installation replaces nothing: each new root is a new directory, and the configuration
+  is edited by hand to name it (`781c4a06:system/test-cli/docs/host.md:264-283`).
 
 ## Carried from M0007
 
