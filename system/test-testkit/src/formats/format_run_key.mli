@@ -3,7 +3,7 @@
 type input =
   | File of { path : string; executable : bool; reference : Format_binary.reference }
   | Root of { path : string; packages : Format_binary.reference list }
-  | Given of { path : string }  (* a file that the request gives *)
+  | Given of { path : string; reference : Format_binary.reference }
 
 type t = {
   program : string;

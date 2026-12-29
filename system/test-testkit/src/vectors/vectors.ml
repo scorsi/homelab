@@ -67,8 +67,8 @@ let compare_files ~committed ~made =
   end
 
 let files =
-  [ "test-engine", "key.tsv", (fun digest -> Vectors_key.accepted digest);
-    "test-engine", "key-refused.tsv", (fun _ -> Vectors_key.refused ());
+  [ "test-engine", "key.tsv", Vectors_key.accepted;
+    "test-engine", "key-refused.tsv", Vectors_key.refused;
     "test-engine", "pass-entry.tsv", Vectors_pass.accepted;
     "test-engine", "pass-entry-refused.tsv", Vectors_pass.refused;
     "test-runner", "host-paths-accepted.tsv", (fun _ -> Vectors_host_paths.accepted ());

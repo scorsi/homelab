@@ -23,7 +23,8 @@ let judge files =
 
 let decode ~digest bytes =
   let c = B.cursor bytes in
-  B.header c ~kind:2 ~wrong:"not a pass entry" ~unknown:"unknown pass entry version";
+  B.header c ~kind:2 ~version:B.pass_entry_version
+    ~wrong:"not a pass entry" ~unknown:"unknown pass entry version";
   let key = B.bytes c 32 in
   let files = B.list c file in
   let before = String.sub bytes 0 (B.position c) in

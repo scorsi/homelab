@@ -24,6 +24,7 @@ let too_large = Int64.succ largest
    (content-addressed-store/docs/canonical.md). *)
 let reference ~kind ~size ~algorithm digest = u8 kind ^ u64 size ^ u8 algorithm ^ digest
 let blob = 1
+let tree = 2
 let node = 3
 let blake3 = 1
 

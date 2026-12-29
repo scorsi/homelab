@@ -50,11 +50,14 @@ let list c item =
   let rec go n found = if n = 0 then List.rev found else go (n - 1) (item c :: found) in
   go (count c) []
 
-let header c ~kind ~wrong ~unknown =
+let run_version = 2
+let pass_entry_version = 1
+
+let header c ~kind ~version ~wrong ~unknown =
   if bytes c 4 <> "HTST" then refuse wrong;
   if u8 c <> kind then refuse wrong;
-  let version = u8 c in
-  if version <> 1 then refuse (Printf.sprintf "%s %d" unknown version)
+  let actual = u8 c in
+  if actual <> version then refuse (Printf.sprintf "%s %d" unknown actual)
 
 let number wide =
   if wide < 0L || wide > Int64.of_int Format_text.largest then None
@@ -78,10 +81,10 @@ let add_list b add items =
   add_u32 b (List.length items);
   List.iter (add b) items
 
-let add_header b ~kind =
+let add_header b ~kind ~version =
   Buffer.add_string b "HTST";
   add_u8 b kind;
-  add_u8 b 1
+  add_u8 b version
 
 let add_reference b (r : reference) =
   add_u8 b (kind_tag r.kind);

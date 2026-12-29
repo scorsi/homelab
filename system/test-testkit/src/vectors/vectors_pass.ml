@@ -99,9 +99,7 @@ let encode_file digest (name, content) =
   bstr name
   ^ match content with
     | Reference reference -> Vectors_key.encode_reference reference
-    | Blob bytes ->
-        let size = Int64.of_int (String.length bytes) in
-        reference ~kind:blob ~size ~algorithm:blake3 (digest bytes)
+    | Blob bytes -> Vectors_key.encode_reference (Vectors_key.blob_bytes digest bytes)
 
 (* All of an entry but its checksum. *)
 let body digest { key; files } =

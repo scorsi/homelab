@@ -73,6 +73,13 @@ let refused read bytes = function
        | Ok _ -> mismatch ~expected:"the reader to refuse" ~seen:"acceptance")
   | _ -> wrong_columns ()
 
+let refusal_message read bytes = function
+  | [message] ->
+      (match read bytes with
+       | Error actual -> equal ~field:"refusal message" message actual
+       | Ok _ -> mismatch ~expected:("refusal: " ^ message) ~seen:"acceptance")
+  | _ -> wrong_columns ()
+
 let statement bytes = function
   | [class_word; reason] ->
       let value = accepted Format_statement.read bytes in
@@ -122,7 +129,7 @@ let rewrite_pass_entry digest bytes = function
         | _ -> mismatch ~expected:"a 32-byte key in hexadecimal" ~seen:(Printf.sprintf "%S" value.key)
       in
       let buffer = Buffer.create (String.length bytes) in
-      Format_binary.add_header buffer ~kind:2;
+      Format_binary.add_header buffer ~kind:2 ~version:Format_binary.pass_entry_version;
       Buffer.add_string buffer key;
       Format_binary.add_list buffer
         (fun buffer (name, reference) ->
@@ -186,11 +193,11 @@ let cases = function
        case "run key reads its vectors" (engine / "key.tsv")
          (fun directory -> run_key (digest tool directory));
        plain "run key refuses its refused vectors" (engine / "key-refused.tsv")
-         (refused Format_run_key.read);
+         (refusal_message Format_run_key.read);
        case "pass entry reads its vectors" (engine / "pass-entry.tsv")
          (fun directory -> pass_entry (digest tool directory));
        case "pass entry refuses its refused vectors" (engine / "pass-entry-refused.tsv")
-         (fun directory -> refused (Format_pass_entry.read ~digest:(digest tool directory)));
+         (fun directory -> refusal_message (Format_pass_entry.read ~digest:(digest tool directory)));
        plain "report reads its accepted vectors" (runner / "report-accepted.tsv") report;
        plain "report refuses its refused vectors" (runner / "report-refused.tsv")
          (refused Format_report.read);

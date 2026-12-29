@@ -6,11 +6,13 @@ and [Reuse](../../docs/reuse.md#known-answer-vectors).
 - `statement-accepted.tsv` records 30 canonical statements, their classes and their reasons
   (or `-` for no reason).
 - `statement-refused.tsv` records 107 byte strings and the exact message of the first failed check.
-- `key.tsv` records a minimal run, a scenario run and single-field variants, with their keys.
-  The scenario also appears with a file given by the request, at two different paths.
+- `key.tsv` records a minimal run, a scenario run and single-field variants, with their version 2
+  keys. The scenario also appears with a build configuration given by the request: the same
+  bytes at two paths, and bytes differing by one byte at the same path.
   It fixes both `u64` run fields at the largest integer in separate vectors; their respective
   successors are in `key-refused.tsv`.
-- `key-refused.tsv` records malformed run encodings with their exact diagnostics.
+- `key-refused.tsv` records refused run encodings with their exact diagnostics, including a
+  version 1 encoding and malformed references for a build configuration.
 - `pass-entry.tsv` records entries with and without a statement, with their keys and file counts.
 - `pass-entry-refused.tsv` records malformed entry encodings with their exact diagnostics. Entry
   diagnostics that depend on the filename or the run's expected file names are tested at lookup.

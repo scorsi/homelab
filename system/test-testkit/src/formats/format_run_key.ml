@@ -3,7 +3,7 @@ module B = Format_binary
 type input =
   | File of { path : string; executable : bool; reference : B.reference }
   | Root of { path : string; packages : B.reference list }
-  | Given of { path : string }
+  | Given of { path : string; reference : B.reference }
 
 type t = {
   program : string;
@@ -16,7 +16,7 @@ type t = {
   inputs : input list;
 }
 
-let path_of = function File { path; _ } | Root { path; _ } | Given { path } -> path
+let path_of = function File { path; _ } | Root { path; _ } | Given { path; _ } -> path
 
 let number c =
   match B.number (B.u64 c) with Some n -> n | None -> B.refuse "number too large"
@@ -57,7 +57,7 @@ let inputs c =
           let executable = flag c in
           File { path; executable; reference = reference B.Blob c }
       | 2 -> Root { path; packages = B.list c (reference B.Node) }
-      | _ -> Given { path })
+      | _ -> Given { path; reference = reference B.Blob c })
 
 let variable c =
   let name = B.bstr c in
@@ -65,7 +65,7 @@ let variable c =
   (name, value)
 
 let decode c =
-  B.header c ~kind:1 ~wrong:"not a run" ~unknown:"unknown run version";
+  B.header c ~kind:1 ~version:B.run_version ~wrong:"not a run" ~unknown:"unknown run version";
   let program = B.bstr c in
   let arguments = B.list c B.bstr in
   let environment = B.list c variable in
@@ -112,13 +112,14 @@ let add_input b = function
       B.add_u8 b 2;
       B.add_bstr b path;
       B.add_list b add_reference packages
-  | Given { path } ->
+  | Given { path; reference } ->
       B.add_u8 b 3;
-      B.add_bstr b path
+      B.add_bstr b path;
+      add_reference b reference
 
 let write run =
   let b = Buffer.create 1024 in
-  B.add_header b ~kind:1;
+  B.add_header b ~kind:1 ~version:B.run_version;
   B.add_bstr b run.program;
   B.add_list b B.add_bstr run.arguments;
   B.add_list b (fun b (name, value) -> B.add_bstr b name; B.add_bstr b value) run.environment;

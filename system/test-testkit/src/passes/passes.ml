@@ -152,7 +152,7 @@ type expected = {
 (* reuse.md, "Pass entry": header(2, 1), key, the files, and the hash of what precedes. *)
 let entry setting ~directory files =
   let buffer = Buffer.create 512 in
-  Format_binary.add_header buffer ~kind:2;
+  Format_binary.add_header buffer ~kind:2 ~version:Format_binary.pass_entry_version;
   Buffer.add_string buffer (Option.get (Format_text.of_hex key));
   Format_binary.add_list buffer
     (fun buffer (name, bytes) ->

@@ -42,9 +42,12 @@ val count : cursor -> int
 
 val list : cursor -> (cursor -> 'a) -> 'a list
 
-(* The header "HTST", kind, version 1; [wrong] for other bytes or another kind, [unknown]
+val run_version : int
+val pass_entry_version : int
+
+(* The header "HTST", kind, version; [wrong] for other bytes or another kind, [unknown]
    before the version for another version. *)
-val header : cursor -> kind:int -> wrong:string -> unknown:string -> unit
+val header : cursor -> kind:int -> version:int -> wrong:string -> unknown:string -> unit
 
 (* A number of a u64, or "number too large" above the largest. *)
 val number : int64 -> int option
@@ -58,5 +61,5 @@ val add_u8 : Buffer.t -> int -> unit
 val add_u64 : Buffer.t -> int -> unit
 val add_bstr : Buffer.t -> string -> unit
 val add_list : Buffer.t -> (Buffer.t -> 'a -> unit) -> 'a list -> unit
-val add_header : Buffer.t -> kind:int -> unit
+val add_header : Buffer.t -> kind:int -> version:int -> unit
 val add_reference : Buffer.t -> reference -> unit

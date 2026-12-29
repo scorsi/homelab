@@ -5,12 +5,12 @@ open Vectors_layout
 
 (* The fixtures. *)
 
-type reference = { kind : int; size : int64; algorithm : int; digest : int (* 32 times *) }
+type reference = { kind : int; size : int64; algorithm : int; digest : string }
 
 type input =
   | File of string * int * reference  (* path, executable flag *)
   | Root of string * reference list  (* path, packages *)
-  | Given of string
+  | Given of string * reference
   | Tagged of int * input  (* the input with its tag replaced *)
 
 type run = {
@@ -36,8 +36,11 @@ type vector =
 
 (* Distinct bytes and lengths of the references catch two of them swapped, a kind lost or an
    integer narrowed. *)
-let blob_of size digest = { kind = blob; size; algorithm = blake3; digest }
-let node_of size digest = { kind = node; size; algorithm = blake3; digest }
+let blob_of size byte = { kind = blob; size; algorithm = blake3; digest = repeated byte }
+let node_of size byte = { kind = node; size; algorithm = blake3; digest = repeated byte }
+let blob_bytes digest bytes =
+  { kind = blob; size = Int64.of_int (String.length bytes); algorithm = blake3;
+    digest = digest bytes }
 let runner_size = 0x0102030405060708L
 let runner = blob_of runner_size 0x12
 let data = blob_of 17L 0x34
@@ -74,21 +77,34 @@ let not_a_run = "not a run"
 let not_executable = "program is not an executable input"
 let under = "an input lies under a root"
 
-let vectors =
+let vectors digest =
+  let configuration limit =
+    blob_bytes digest
+      ("build-engine-config 3\n"
+       ^ "eval-time-limit-ms " ^ limit ^ "\n"
+       ^ "eval-memory-limit-bytes 1073741824\n"
+       ^ "eval-depth-limit 10000\n"
+       ^ "language-library foundation/sexp-lang\n")
+  in
+  let configuration, changed_configuration = configuration "60000", configuration "60001" in
+  let config_path = "environments/e/config" in
+  let with_configuration reference =
+    { scenario with
+      inputs = [declaration; Given (config_path, reference); installed; program; other_program] }
+  in
+  let wrong_kind = { configuration with kind = tree } in
   [ "minimal", Accepted minimal;
     "maximum-deadline", Accepted { minimal with deadline = largest };
     "maximum-memory", Accepted { minimal with memory = largest };
     "scenario", Accepted scenario;
-    "scenario-given",
-    Accepted
-      { scenario with
-        inputs =
-          [declaration; Given "environments/e/config"; installed; program; other_program] };
+    "scenario-given", Accepted (with_configuration configuration);
     "scenario-given-moved",
     Accepted
       { scenario with
         inputs =
-          [declaration; installed; Given "environments/e/settings"; program; other_program] };
+          [declaration; installed; Given ("environments/e/settings", configuration); program;
+           other_program] };
+    "scenario-given-reference", Accepted (with_configuration changed_configuration);
     "root-prefix-neighbour",
     Accepted
       { scenario with
@@ -126,6 +142,8 @@ let vectors =
     "short-string", Refused (Changed (Take 12, minimal), "truncated");
     "wrong-magic", Refused (Changed (Overwrite (0, "?"), minimal), not_a_run);
     "wrong-kind", Refused (Changed (Overwrite (4, "\x02"), minimal), not_a_run);
+    "version-one",
+    Refused (Changed (Overwrite (5, "\x01"), minimal), "unknown run version 1");
     "wrong-version",
     Refused (Changed (Overwrite (5, "\xff"), minimal), "unknown run version 255");
     "deadline-too-large",
@@ -163,13 +181,28 @@ let vectors =
     "input-duplicate", Refused (Run (inputs [program; program]), "inputs are not in order");
     "given-input-order",
     Refused
-      (Run (inputs [Given "environments/e/z"; Given "environments/e/a"; program]),
+      (Run (inputs [Given ("environments/e/z", configuration); Given (config_path, configuration);
+                    program]),
        "inputs are not in order");
+    "given-reference-kind",
+    Refused (Run (with_configuration wrong_kind), "invalid reference");
+    "given-reference-algorithm",
+    Refused
+      (Run (with_configuration { configuration with algorithm = 2 }), "invalid reference");
+    "given-size-before-wrong-reference-kind",
+    Refused
+      (Run (with_configuration { wrong_kind with size = too_large }), "number too large");
+    "given-short-reference",
+    Refused (Changed (Cut 1, inputs [program; Given ("settings", configuration)]), "truncated");
     "program-absent",
     Refused (Run { minimal with program = "runner/other" }, not_executable);
     "program-root",
     Refused
       (Run { minimal with program = "environments/e/root"; inputs = [installed; program] },
+       not_executable);
+    "program-given",
+    Refused
+      (Run { minimal with program = config_path; inputs = [Given (config_path, configuration)] },
        not_executable);
     "program-not-executable",
     Refused (Run (inputs [File ("runner/main", 0, runner)]), not_executable);
@@ -178,7 +211,8 @@ let vectors =
     "root-under-root",
     Refused (Run (inputs [installed; Root (under_root, [node_a]); program]), under);
     "given-under-root",
-    Refused (Run (inputs [installed; Given "environments/e/root/config"; program]), under);
+    Refused (Run (inputs [installed; Given ("environments/e/root/config", configuration); program]),
+       under);
     "file-under-root-before-truncation",
     Refused
       (Changed (Cut 1, inputs [installed; File (under_root, 0, data); program]), "truncated");
@@ -192,20 +226,20 @@ let vectors =
    accepted one. *)
 
 let encode_reference { kind; size; algorithm; digest } =
-  Vectors_layout.reference ~kind ~size ~algorithm (repeated digest)
+  Vectors_layout.reference ~kind ~size ~algorithm digest
 
 let rec encode_input = function
   | File (path, executable, reference) ->
       u8 1 ^ bstr path ^ u8 executable ^ encode_reference reference
   | Root (path, packages) -> u8 2 ^ bstr path ^ list (List.map encode_reference packages)
-  | Given path -> u8 3 ^ bstr path
+  | Given (path, reference) -> u8 3 ^ bstr path ^ encode_reference reference
   | Tagged (tag, input) ->
       let bytes = encode_input input in
       u8 tag ^ String.sub bytes 1 (String.length bytes - 1)
 
 (* All of a run but its inputs, which come last. *)
 let before_inputs run =
-  "HTST" ^ u8 1 ^ u8 1
+  "HTST" ^ u8 1 ^ u8 2
   ^ bstr run.program
   ^ list (List.map bstr run.arguments)
   ^ list (List.map (fun (name, value) -> bstr name ^ bstr value) run.environment)
@@ -227,10 +261,10 @@ let accepted digest =
     | name, Accepted run ->
         let bytes = encode run in
         Some (name, [hex bytes; hex (key digest bytes)])
-    | _, Refused _ -> None) vectors
+    | _, Refused _ -> None) (vectors digest)
 
-let refused () =
+let refused digest =
   List.filter_map (function
     | name, Refused (source, message) ->
         Some (Vectors_layout.refused (name, bytes_of source, message))
-    | _, Accepted _ -> None) vectors
+    | _, Accepted _ -> None) (vectors digest)

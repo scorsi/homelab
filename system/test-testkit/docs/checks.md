@@ -606,9 +606,9 @@ the vectors here would be a second statement of them.
 - **A writer of `src/formats/` is held to the same vectors**: for a run key and for a pass
   entry, what the reader read of an accepted vector is written again, and gives its bytes.
   The matrix of the index of passes builds what it expects with those writers.
-- An accepted vector is read to the fields that its line gives after the bytes, each equal. A
-  refused vector is refused; **the message of the product is not compared**: a reader of the
-  testkit says that it refuses, in words of its own.
+- An accepted vector is read to the fields that its line gives after the bytes, each equal.
+  Run-key and pass-entry refusals match the documented message in the vector. The statement,
+  report and host-path readers use their own words; those cases check that the reader refuses.
 - `CAS-TEST-TOOL` gives the digests: a run key is the hash of its bytes, and a pass entry
   ends with one. The readers ask it by a process, as the encoders do.
 - The declaration has no reader here: no check reads one.
