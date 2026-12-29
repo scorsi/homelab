@@ -13,7 +13,7 @@ in shell; a test of them is not written in shell.
 - The namespaces are `bootstrap.NAME`, at `tests/modules/NAME.sexp`; the fixtures are under
   `tests/fixtures/`.
 - **Every scenario here is `:asked :by-name`**: it is about the seed, which no test starts
-  from, and it is asked when its label is given.
+  from. It runs each time its label is given and keeps no pass.
 
 ## What a scenario may name
 
@@ -33,7 +33,7 @@ One environment, `host`, with a deadline of 60,000 ms for a command:
 | At | Content | From |
 |---|---|---|
 | `box/` | [the box](../../system/test-testkit/docs/box.md) | `test-testkit:box` |
-| `repo/` | the workspace of the request | `:request :workspace` |
+| `repo/` | the entries named by each scenario below | `:request :workspace` |
 | `host-config` | the build configuration of the request | `:request :build-config` |
 
 - **The script under test is that of the copy**, started as `/bin/sh
@@ -52,6 +52,9 @@ One environment, `host`, with a deadline of 60,000 ms for a command:
   512`, `:memory-bytes 67108864` and `:processor-ms 5000`, and 268,435,456 bytes for its
   runner: those of `pins`, which the others take unless their section says otherwise.
 - **A fixture is named from `bootstrap/tests/fixtures/`**: `pins/a.tar.xz`.
+
+The copies name root entries only. Each has empty `:projects` and `:fixtures` lists;
+the fixtures come with `bootstrap/`. None has a `:request :toolchains` content.
 
 **A row fails in its own words.** The message of each assertion is the first column of its
 row. A file that a row reads and that is not there fails that row, with its message and the
@@ -89,6 +92,9 @@ such a root first, in every test that fetches: those two rows rest on it, and a 
 lists without fetching asks `file-url` for its root all the same.
 
 ## `pins`
+
+**Copies**: `bootstrap` for the fetch scripts, the pins they snapshot and the local fixtures
+that replace the pinned archives.
 
 What the shell test did: a pin that is exchanged while a fetch reads it, and a pin that
 changes between two fetches. The script called the functions of `tools/common.sh`, with a
@@ -182,6 +188,9 @@ More definitions of `bootstrap.cases`, by its owner, before the scenarios below:
   its absolute path: a `PATH` of stand-ins alone starts them.
 
 ## `zig-fetch`
+
+**Copies**: `bootstrap` for the fetch and update scripts, the Zig pin and the local Zig
+archive fixture.
 
 What `zig-check.sh` and `zig-interrupt.sh` did that needs no signature: every check of
 `tools/fetch.sh` on a fixture, and the arguments of `tools/update.sh`.
@@ -381,6 +390,8 @@ Three rows are those of each, and are not repeated below:
 
 <a id="zig-real"></a>**`zig-real`**, one test, 600,000 ms: `fetch.sh ROOT/work zig-x86_64-linux`.
 
+**Copies**: `bootstrap` for the fetch scripts and Zig's pin.
+
 | Shows | By |
 |---|---|
 | the fetch of the pinned release passes | status 0; `RUN/zig/run.sh` and `RUN/zig/distribution/zig` are executable |
@@ -390,6 +401,8 @@ Three rows are those of each, and are not repeated below:
 zig-x86_64-linux`; then `RUN/rust/run.sh --edition=2024 --target=x86_64-unknown-linux-gnu`,
 with `--crate-type=bin` and with `--test`, on `tests/fixtures/real/hello.rs`, copied into
 the case, each with `-o`.
+
+**Copies**: `bootstrap` for the fetch scripts, the Rust, Zig and C runtime pins, and `hello.rs`.
 
 | Shows | By |
 |---|---|
@@ -401,6 +414,8 @@ the case, each with `-o`.
 zig-x86_64-linux`; then `RUN/ocaml/run.sh -o hello hello.ml`, on
 `tests/fixtures/real/hello.ml`.
 
+**Copies**: `bootstrap` for the fetch scripts, the OCaml, Zig and C runtime pins, and `hello.ml`.
+
 | Shows | By |
 |---|---|
 | the fetch passes and leaves the launcher | status 0; `RUN/ocaml/run.sh` is executable |
@@ -409,6 +424,8 @@ zig-x86_64-linux`; then `RUN/ocaml/run.sh -o hello hello.ml`, on
 <a id="rust-update"></a>**`rust-update`**, one test, 1,800,000 ms; it starts `gpgv`, by `host-program`. `PINS` is
 `ROOT/repo/bootstrap/pins/rust-x86_64-linux`, kept before. An update is `update.sh WORK
 rust-x86_64-linux GPGV ARCHIVE-URL STD-URL`.
+
+**Copies**: `bootstrap` for the update scripts, the Rust signing key and the pin to reproduce.
 
 | Shows | By |
 |---|---|
@@ -434,6 +451,12 @@ rust-x86_64-linux GPGV ARCHIVE-URL STD-URL`.
 
 <a id="chain"></a>**`chain`**, one test, 5,400,000 ms: `build.sh ROOT/work zig-x86_64-linux rust-x86_64-linux
 ocaml-x86_64-linux`. `WS` is a copy of `ROOT/repo` made before it.
+
+**Copies**: `.gitignore`, `AGENTS.md`, `ORCHESTRATION.md`, `README.md`, `bootstrap`,
+`foundation`, `system`, `third-party` and `toolchains.sexp`. The seed compiles the store
+and engine from the copy and the resulting engine evaluates that workspace. The list
+stays wide because the full set of inputs to this replay was not verified: `chain` is
+asked by name, needs the network and was not run when the other copies were narrowed.
 
 | Shows | By |
 |---|---|

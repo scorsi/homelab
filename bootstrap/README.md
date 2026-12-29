@@ -202,6 +202,10 @@ The [`bootstrap:pins` scenario](tests/README.md#pins) replaces `tests/pins-check
 |---|---|
 | `tests/zig-check.sh WORK MINISIGN` | Local fixtures: missing arguments and prerequisites, URL fallback, cache reuse, tampered archives and signatures, interrupted cache and pin publication. A fixture compiler must not run. |
 
+The scenarios copy `bootstrap/` for the scripts, pins and any local fixtures they need.
+`chain` also gets the workspace entries used for its compile and evaluation replay; see the
+[copy lists](tests/README.md#what-a-scenario-is-given).
+
 The following scenarios use real archives and are asked by name, with network access:
 
 | Scenario | Checks |
