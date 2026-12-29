@@ -1177,7 +1177,7 @@ let configuration_content path =
   Printf.sprintf "{:path %S :request :build-config}" path
 
 let build_config_bytes = "build-engine-config 3\ntoolchain-root ocaml /outside/pinned/ocaml\n"
-let changed_config_bytes = "build-engine-config 3\ntoolchain-root ocaml /outside/other/ocaml\n"
+let changed_config_bytes = "build-engine-config 3\ntoolchain-root ocaml /outside/pinned/ocamL\n"
 
 let request_fixture f contents =
   let declaration = "(ns test (:require [test.core :refer [defscenario]]))\n"
@@ -1327,12 +1327,16 @@ let request_key_changes () =
   with_fixture "build configuration alone changes the run key and causes no workspace copy" (fun f ->
     ignore (request_fixture f [configuration_content "config"]);
     Unix.symlink "missing" (f.request.workspace / "a-link");
-    script f (List.init 4 (fun _ -> normal_report "omega"));
+    script f (List.init 5 (fun _ -> normal_report "omega"));
     store f (fun _ ->
       let before = request_plan f in
       write f.request.build_config changed_config_bytes;
       let after = request_plan f in
-      check "the configuration change kept the key" (not (Test_key.equal (key_of before) (key_of after)));
+      check "a changed configuration byte kept the key" (hex_key before <> hex_key after);
+      let host_path = f.directory / "another build config" in
+      write host_path changed_config_bytes;
+      let relocated = {f with request = {f.request with build_config = host_path}} in
+      text (hex_key after) (hex_key (request_plan relocated));
       let declare contents =
         declarations f "omega" [scenario ~env:(environment contents) "later" "omega.cases"] in
       declare [configuration_content "other/config"];
@@ -1342,8 +1346,8 @@ let request_key_changes () =
       let removed = request_plan f in
       check "removing the build configuration kept its old key"
         (not (Test_key.equal (key_of after) (key_of removed) || Test_key.equal (key_of moved) (key_of removed)));
-      let call = build f "omega" "omega.report" ["tool:run"] in
-      commands f (List.init 4 (fun _ -> call))))
+      let call f = build f "omega" "omega.report" ["tool:run"] in
+      commands f [call f; call f; call relocated; call f; call f]))
 
 (* A workspace copy is read before the engine. A configuration without a copy
    is read at P5, with no specified order relative to the engine. *)
