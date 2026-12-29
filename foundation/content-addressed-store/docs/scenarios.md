@@ -5,7 +5,7 @@ as processes that open a store anew each time. They replace the source replay, t
 table check, the caller replays and all but the ownership check of the store's shell suite,
 which is removed. That check is [one native case](#the-one-native-case-ownership).
 
-**They are written**, one namespace for each under `tests/modules/`, and are of the gate.
+**They are written**, one namespace for each under `tests/modules/`, and are asked with the workspace.
 A test file is a file of the test system wherever it lies (HOMELAB-ADR-0010): these
 scenarios name the runner and the box, which are of `system/`, and that is no dependency of
 the store on them
@@ -14,7 +14,7 @@ the store on them
 - The namespaces are `content-addressed-store.NAME`, under `tests/modules/`.
 - **A command is an argument vector**, of the test tool, of a test executable or of [the
   box](../../../system/test-testkit/docs/box.md), and never a line of `/bin/sh`.
-- A scenario is in the gate when its label is in the gate's list.
+- Each scenario states how it is asked: all are `:asked :with-workspace`.
 
 **The three rules of every case hold here**, as [the engine's cases have
 them](../../../system/build-systemtest/docs/cases.md#three-rules):
@@ -157,11 +157,11 @@ shell suite, which is removed.
 | Rule | `rust-binary`, of `src/ownership.rs` in the testkit; output `ownership` |
 | Links | `content-addressed-store:lib`: it calls the library, and starts no tool |
 | Built | by the engine, with the product: every build of `--product content-addressed-store` |
-| **Run** | **by the gate, outside a build action**, with the `PATH` of the host: the [gate](../../../bootstrap/README.md#run-the-gate) starts the restored program in an empty directory, with `PATH` and `LC_ALL=C` alone, and requires the status 0. It prints one line, `PASS import ignores owner and group` |
+| **Run** | **by hand, by whoever changes what it checks**: nothing starts it, and `hlab-test` does not. In an empty directory, with the `PATH` of the host and `LC_ALL=C` alone: [the command](../README.md#build-and-check). It prints one line, `PASS import ignores owner and group`, and its status 0 is its verdict |
 
 - **Why a program, and not a test of the build**: the rule of a Rust test runs what it
-  compiles, in an action, and the `PATH` of an action of the gate has neither `unshare`
-  nor `newuidmap` nor `newgidmap`. A binary is built and restored, and the gate runs it
+  compiles, in an action, and the `PATH` of an action has neither `unshare`
+  nor `newuidmap` nor `newgidmap`. A binary is built and restored, and a person runs it
   where those programs are, as it ran the shell check.
 - **A build of the product does not run it**: whoever builds the store alone starts it by
   hand, as [the README](../README.md#build-and-check) says.
@@ -183,7 +183,7 @@ nothing else.
 - **It does not skip.** The script printed `SKIP` and went on where the host could not map
   subordinate ids; a check that passes without looking is one that nothing makes. A host
   without `unshare`, without the two helpers, or without subordinate ids for its user
-  fails the gate, with those words. The workstation has the three.
+  fails, with those words. The workstation has the three.
 - **A row fails in its own words**: a failure starts with the name of its step, and has the
   owner and the group that were asked.
 - The owner and the group are changed by the standard library, and read by it: no program
@@ -194,10 +194,21 @@ nothing else.
   finds it. That mistake stops at `1:0`. **A second one, of the group alone**, a file
   marked executable when its group is not the process's, is what shows that the step
   `0:1` sees something: until it is run, nothing shows it.
-- **It becomes a scenario later**, outside this milestone, by the owner's word: when an
-  environment of the test system has `unshare` and the two helpers, a command of a
-  scenario has a second owner, this program leaves, and the check is a test of
-  [`special-files`](#special-files) on the same rows.
+- <a id="to-be-carried"></a>**To be carried: this check is automated by nothing, and that is
+  a debt.** By the owner's word of 2026-12-29 it is delayed: started by hand until an
+  environment of the test system can give a command a second owner, and carried then.
+  - **What blocks it**: a run of the test product, and a command of an environment, is in a
+    user namespace that maps one user and one group; the host's `newuidmap` and `newgidmap`
+    have no effect there. A second id can only come from outside the run, by the supervision
+    of the test product, with a host that has subordinate ids: a change of its contract
+    (TEST-ADR-0001, "Supervision", "Host capabilities") and of its most closely held code.
+  - **Where it is planned**: the rootfs environment of the milestone M0009, which proposes
+    that such an environment give a command a second owner where the host has subordinate
+    ids; this check then becomes a test of [`special-files`](#special-files) on the rows
+    above, and the program leaves.
+  - **Until then, whoever changes `import`, or what the store reads of a file's owner, group
+    or mode, starts the program and says so in the report of the change.** A change of the
+    store that nobody ran it for is not shown to keep this property.
 - **What a scenario could show today, and does not**: `bound` of [the
   box](../../../system/test-testkit/docs/box.md#for-the-stores-cases-a-bound-file-a-pause-and-modes)
   puts a file of `/proc`, which the process does not own, on a file of the tree: an owner

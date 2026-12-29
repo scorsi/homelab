@@ -1,6 +1,6 @@
 # The scenarios of the language
 
-[`test.sexp`](../test.sexp) declares `sexp-lang:host-parameters`, the gate scenario that
+[`test.sexp`](../test.sexp) declares `sexp-lang:host-parameters`, the scenario that
 replaced the shell checks of the library's test host.
 
 A test file belongs to the test system wherever it lies (HOMELAB-ADR-0010): the scenario
@@ -62,10 +62,10 @@ the runner too.
 
 So there are two bars, and each mistake has one:
 
-| What is tested | Its bar | In the gate |
+| What is tested | Its bar | Run |
 |---|---|---|
-| **the language**: `src/`, and `modules/` | **the native test targets of this project**, the tests of a library from inside: `numbers`, `values`, `reader`, `eval`, `modules`, `kernel`, `core-order`, `lang-kernel`, `lang-core`, `lang-test`, `lang-string`, `lang-set`, `lang-walk`, `host` | built and run [before any scenario is asked for](../../../system/test-cli/docs/verification.md#what-comes-before-the-scenarios); one that fails stops the gate there |
-| **the host of the library's tests**, `tests/lang_test.ml`: what it does with the parameters of a test | this scenario | with the other scenarios |
+| **the language**: `src/`, and `modules/` | **the native test targets of this project**, the tests of a library from inside: `numbers`, `values`, `reader`, `eval`, `modules`, `kernel`, `core-order`, `lang-kernel`, `lang-core`, `lang-test`, `lang-string`, `lang-set`, `lang-walk`, `host` | by a build of the product `sexp-lang`; a scenario is no judge of them |
+| **the host of the library's tests**, `tests/lang_test.ml`: what it does with the parameters of a test | this scenario | by `hlab-test`, with the other scenarios |
 
 - **A mistake of the language that no native target fails is a case that those targets
   lack**, whatever a scenario does with it. The `eval` target now checks that
@@ -77,4 +77,4 @@ So there are two bars, and each mistake has one:
   ground that every scenario stands on: here the test product would be judging itself.
   **The owner accepted this reading on 2026-12-27**: it is the third exception of his rule
   that a test in shell becomes a scenario.
-- **`tests/lang-host-parameters.sh` was removed on 2026-12-27**: all ten planted language defects fail a native target, and the gate runs all fourteen native targets before its scenarios.
+- **`tests/lang-host-parameters.sh` was removed on 2026-12-27**: all ten planted language defects fail a native target, and a build of the product `sexp-lang` runs all fourteen native targets.

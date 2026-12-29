@@ -334,8 +334,8 @@ it starts, a build engine with its actions included.
   gives back has at most 1,048,576 bytes, and a build of a small target has some hundreds of
   lines for a few calls and tens of thousands for all.
 - **A process is traced by one tracer.** A scenario cannot trace what is already traced, and
-  cannot itself be run under one: the gate does not trace the test command of a request
-  whose scenarios place the tracer.
+  cannot itself be run under one: the test command of a request whose scenarios place the
+  tracer is not traced.
 
 ## What it does to what it traces
 

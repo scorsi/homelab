@@ -29,5 +29,5 @@ one check of the store that is neither a scenario nor a unit test of its library
 `import` ignores the owner and the group of a
 file](../content-addressed-store/docs/scenarios.md#the-one-native-case-ownership). It links
 the store's library, starts the host's `unshare`, and fails on a host that cannot give a
-process a second owner. **The engine builds it and no build runs it**: the gate starts the
-restored program with the `PATH` of the host, which the `PATH` of a build action lacks.
+process a second owner. **The engine builds it and no build runs it**: it is started by hand,
+with the `PATH` of the host, which the `PATH` of a build action lacks.

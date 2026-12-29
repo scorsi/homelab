@@ -45,5 +45,4 @@ The [scenarios of `package-systemtest`](../package-systemtest/docs/cases.md) che
 refusals, the candidates and installations of a fixture's packages, the failed system calls of both,
 and a root installed from the repository's own two packages, whose installed `hlab-package` prepares
 a candidate with the installed `hlab-build`. The [test command](../test-cli/docs/cli.md) runs them on
-the `hlab-package` that it builds from the workspace; the
-[gate](../../bootstrap/README.md#run-the-gate) asks for them.
+the `hlab-package` that it builds from the workspace.

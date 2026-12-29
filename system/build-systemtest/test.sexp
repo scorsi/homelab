@@ -177,7 +177,8 @@
    :tests ["plan" "encoder" "decoded"]
    :environments case-environments})
 
-; Asked with a configuration that hides the toolchain roots: two plans and one evaluation.
+; Asked with a configuration that hides the toolchains: two plans and one evaluation, without
+; invoking a toolchain.
 (defscenario hidden-runs
   {:asked :by-name
    :runner runner

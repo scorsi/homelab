@@ -21,7 +21,7 @@ removed](docs/cases.md#removed-shell-checks).
 - **A command of a scenario is an argument vector**, of `hlab-package`, of a tool, or of the
   store's test tool, and never a line of `/bin/sh`: [the
   box](../test-testkit/docs/box.md) does what a shell would be asked for.
-- **A scenario is in the gate when its label is in the gate's list**: [`checks
-  labels`](../test-testkit/docs/checks.md#labels) fails for one that is in no list.
+- **A scenario states how it is asked**, in its `:asked`: with the workspace, or by its name
+  alone ([test files](../test-engine/docs/test-files.md)). No list names it.
 - [`docs/cases.md`](docs/cases.md) has the environment that the scenarios share, the
   namespace `package.cases`, and the scenarios, group by group.

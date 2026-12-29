@@ -512,7 +512,7 @@ manager again, some minutes each. So the group is cut in two:
 | What is shown | On | Costs |
 |---|---|---|
 | what a candidate, its nodes, its closure and an installation of it are | [the packaged fixture](#the-packaged-fixture): two relocatable OCaml programs of one source each, and their two package files, which have the shapes of the repository's two | two small links for a test |
-| that **the repository's own two packages** give the union of the two distributions, and that the installed pair works | an environment whose root is installed from the candidate of `package-cli:hlab-package`, which the test command makes for the request, from targets that every request of the gate builds already | nothing more |
+| that **the repository's own two packages** give the union of the two distributions, and that the installed pair works | an environment whose root is installed from the candidate of `package-cli:hlab-package`, which the test command makes for the request, from targets that other scenarios of the repository build already | nothing more |
 
 **What is lost, and why it is accepted**: the nodes of the repository's two candidates are
 not read. Their trees, their modes, their two commands and the requirement of one by the
@@ -543,7 +543,7 @@ Two environments. `case-engine` is `case` with:
 |---|---|---|
 | `installed/` | a root | the packages `["package-cli:hlab-package"]`, for the same platform |
 
-- **The two roots cost the gate nothing more**: the candidate of the engine's package is
+- **The two roots cost little more**: the candidate of the engine's package is
   the one that [`installed-evaluates`](../../build-systemtest/README.md#installed-evaluates)
   asks for, and that of `package-cli:hlab-package` holds the same engine and the
   distribution of `packager/`.
@@ -688,8 +688,9 @@ twice, each in a store, an index, a scratch and a private directory of its own: 
 - **Not carried**: a pair that is built on both sides, since the built engine cannot be
   named here; that the installed engine evaluates as the built one does is
   [`installed-evaluates`](../../build-systemtest/README.md#installed-evaluates). That the
-  toolchains are hidden from a command that needs none is the gate's second request, not
-  a scenario's.
+  toolchains are hidden from a command that needs none is shown by
+  [`hidden-runs`](../../build-systemtest/docs/cases.md#hidden-runs), of the build product, not
+  by a scenario of this project.
 
 ## Group 4: an installation and a candidate under failed calls
 
@@ -859,19 +860,19 @@ and under the scenario. One for each line of the two verdicts, and for the first
 
 ## Where the scenarios are asked for
 
-**All seven of this part are of the gate's list**: none needs a program that the gate's
-host lacks.
+**All seven of this part are asked with the workspace**: none needs a program beyond those
+that a build of the repository needs, nor the network.
 
 | Scenario | What it builds | Deadline |
 |---|---|---|
 | `package-declarations`, `configuration`, `work-directory`, `install` | nothing | 60,000 ms |
 | `candidate` | no target of the repository; in each of its six tests, the two programs of the fixture, one OCaml source each | 300,000 ms, its own |
-| `installed-pair` | no target of the repository; the first program of the fixture, twice. Its environment asks for the candidates of the two packages of the repository, whose distributions the gate builds for every scenario | 240,000 ms |
+| `installed-pair` | no target of the repository; the first program of the fixture, twice. Its environment asks for the candidates of the two packages of the repository, whose distributions the other scenarios of the repository need too | 240,000 ms |
 | `install-faults` | nothing | 600,000 ms, its own |
 
 **Not measured**: the time of `install-faults`, whose matrices are some hundreds of traced
-commands each. If it is more than the gate can carry, it is the one that goes to the
-on-demand list, as the script's own matrix could be left out with `--skip-injections`.
+commands each. If it is more than a run from nothing can carry, it is the one that is
+asked by name, as the script's own matrix could be left out with `--skip-injections`.
 
 ## Removed shell checks
 

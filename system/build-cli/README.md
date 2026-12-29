@@ -28,8 +28,7 @@ Run `hlab-build build --product build` with the [required build options](docs/cl
 The [cases of the command line](../build-systemtest/docs/cases.md), with the action vectors and the
 boundary test with real toolchains, and the [relocatable distribution
 check](../build-systemtest/README.md#distribution) are scenarios of `build-systemtest`. The [test
-command](../test-cli/docs/cli.md) runs them on the `hlab-build` that it builds from the workspace;
-the [gate](../../bootstrap/README.md#run-the-gate) asks for them.
+command](../test-cli/docs/cli.md) runs them on the `hlab-build` that it builds from the workspace.
 
 That the engine evaluates and plans, with a fixture toolchain, where no toolchain is seen is the
 scenario [`build-systemtest:hidden-runs`](../build-systemtest/docs/cases.md#hidden-runs), asked by

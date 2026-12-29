@@ -15,10 +15,8 @@ user, here first: [what is to come](#what-is-to-come) names those that are known
 
 **A change to what a verb that exists takes, does or prints is a change of every scenario
 that uses the box.** `box-units` does not show what it breaks: the scenarios do. Before
-such a change is joined, the scenarios of the gate's list are asked again, on the tree as it
-will be: step 8 of [the
-gate](../../test-cli/docs/gate.md#what-it-does-in-order), which is the test command
-for the labels of `bootstrap/gate.labels`. It was learned from one: an argument that became
+such a change is joined, the test command is run on the tree as it will be: the box is an
+input of every run that places it, so each of those scenarios runs again. It was learned from one: an argument that became
 the end of a verb was the whole text that a joined case wrote. A verb that is added changes
 nothing for them.
 
@@ -468,8 +466,8 @@ More cases of `test-testkit:box-units`, each from a sentence above:
 | `pause` | `pause 200000` takes at least 200 ms and less than 5 s; `0`, `+1`, `10000001` and `x` have the status 2, and a `write` before them in the same start wrote nothing; `0200000` is taken |
 | `modes` | a tree with a file of each of four modes, a link, whose line is the link's, and a missing path; a path given with its `/`; a directory without rights, with its line, the failure and the status 1 |
 
-**What no case shows**: a host without user namespaces: the gate's host has them, since the
-process backend needs them, and a test cannot take them away. That a binding is not
+**What no case shows**: a host without user namespaces: a host that runs the cases has them,
+since the process backend needs them, and a test cannot take them away. That a binding is not
 recursive, which needs something mounted below `FROM`. A `pause` that a signal cuts. And
 **no case waits the longest `pause`**: the refusal of one microsecond more shows the bound.
 

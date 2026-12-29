@@ -51,5 +51,4 @@ it is.
 
 The scenario [`build-systemtest:vectors`](../build-systemtest/docs/cases.md#vectors) compares the
 engine's actions with the checked-in action vectors, and the vectors with an encoder that is
-independent of the engine's. The [test command](../test-cli/docs/cli.md) runs both; the
-[gate](../../bootstrap/README.md#run-the-gate) asks for them.
+independent of the engine's. The [test command](../test-cli/docs/cli.md) runs both.

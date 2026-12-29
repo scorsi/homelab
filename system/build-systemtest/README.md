@@ -56,9 +56,8 @@ tests"). It holds a test file, scenario namespaces and fixtures, and no compiled
   and the namespace `build.cases` that they use. A command of theirs is an argument vector,
   of the engine or of a tool, and never a line of `/bin/sh`: [the
   box](../test-testkit/docs/box.md) does what the shell was asked for.
-- **A scenario is in the gate when its label is in the gate's list**, or it is in the list of
-  those that are asked for on demand: [`checks
-  labels`](../test-testkit/docs/checks.md#labels) fails for a scenario that is in neither.
+- **A scenario states how it is asked**, in its `:asked`: with the workspace, or by its name
+  alone ([test files](../test-engine/docs/test-files.md)). No list names it.
 
 ## The scenarios
 

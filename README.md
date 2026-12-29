@@ -14,8 +14,9 @@ Decisions live on `adr`, documentation on `docs`, and acceptance evidence on `mi
 The [bootstrap](./bootstrap/README.md#build-the-bootstrap-chain) builds the first `hlab-build`.
 Use it to build the manifests and check the [store](./foundation/content-addressed-store/README.md#build-and-check)
 and the [build product](./system/build-cli/README.md#verification).
-A landing is judged by the [gate](./bootstrap/README.md#run-the-gate), one command: it builds every
-product from the pins, runs their native tests, and asks for the scenarios.
+A revision is good when the [test command](./system/test-cli/docs/cli.md), `hlab-test`, run on it,
+passes: it runs again what changed, and only that. The bootstrap gives a first engine and tests
+nothing.
 
 ## Layout
 

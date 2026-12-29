@@ -51,7 +51,7 @@ shell or Perl: the outside is this project.
   The C fixtures of `tracer-units`, under `tests/tracer/`, are that target's own.
 - **A test of this project reads the files of this project only**: that is the engine's rule
   for a test, and no rule links a data export. So nothing here that is built reads the
-  vectors of the product: a suite of `checks` does, [at the gate](docs/checks.md#formats),
+  vectors of the product: a suite of `checks` does, [`formats`](docs/checks.md#formats),
   where it is given the sources.
 
 TEST-ADR-0001 gives a testkit one language and one main artifact. The language is OCaml. The
@@ -111,8 +111,8 @@ the contract between them.
 
 - **Built by the engine**, as every target: `hlab-build build … test-testkit:tracer
   test-testkit:checks` restores the two executables, each with its four siblings.
-- **Started by [the gate](../test-cli/docs/gate.md)**, `bootstrap/gate.sh`, in its step `checks`.
-  Each subcommand is started once, with its arguments, and its exit status is its whole answer.
+- **Each suite is a command**, run by whoever changes the test product: it is started once, with
+  its arguments, and its exit status is its whole answer.
 - **Never by a run**: no `test.sexp` names these targets as what a scenario runs. **The
   tracer and the box are the two that a scenario places in an environment**, as tools, by a
   content: those of other products, since the test product is [not tested by

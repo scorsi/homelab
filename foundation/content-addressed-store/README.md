@@ -55,8 +55,9 @@ The build runs and caches the Rust tests (`content-addressed-store:test`), the C
 local `archive` target that the project exports to other projects. The last command runs [the
 one check that is neither a build action nor a scenario](docs/scenarios.md#the-one-native-case-ownership):
 import ignores the owner and group of a file. It prints one line, `PASS import ignores owner and
-group`, and fails on a host that cannot map subordinate IDs. The
-[gate](../../bootstrap/README.md#run-the-gate) does the same. The program and the
+group`, and fails on a host that cannot map subordinate IDs. **Nothing starts it: it is run by
+hand, by whoever changes what it checks**, and [is to be carried to the test
+system](docs/scenarios.md#to-be-carried). The program and the
 restored `content-addressed-store-testkit:tool` are not installed, and need the pinned glibc
 runtime at its original path in `RUN`.
 

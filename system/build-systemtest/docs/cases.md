@@ -39,7 +39,7 @@ one definition that each scenario names.
   line `environment PATH`.
 - **A run of these scenarios is made again when any file of `repo/` changes**: the copy is an
   input, with the toolchain declaration and the pins. The rest of `bootstrap/` is no part of
-  it. They are scenarios of the gate, not of a loop of edits.
+  it. They are not scenarios of a loop of edits.
 - **No command is a line of `/bin/sh`.** A command is `built/hlab-build`, a verb of the box
   or of the inspector, the store's test tool, a program that a build restored, or the pinned
   compiler by its path. A test asks the box for the root of its environment once, and writes
@@ -48,7 +48,7 @@ one definition that each scenario names.
   plan line of the box cuts a path at its first space, and the support cuts the lines of
   `list` and of a trace at a space, at `<` and at `"`: under a root that held one, a search
   for what must not be there would find nothing and pass. So `root` refuses such a root,
-  and a scenario fails at its first step instead. The gate's directories are of those
+  and a scenario fails at its first step instead. A work directory is chosen of those
   bytes; [the rule of markers](#three-rules) is of the letters and the words that a root of
   those bytes can hold.
 
@@ -56,7 +56,7 @@ one definition that each scenario names.
 passed and was wrong, or failed and was right:
 
 1. **No assertion counts a marker, or looks for one, in a text that holds a path, a key or
-   a digest.** The gate ran under a directory whose name held an `O`, and a test that
+   a digest.** A run was made under a directory whose name held an `O`, and a test that
    counted the `O` of a plan failed there. A marker is looked for where the test put it: in
    the field, the operand or the line that holds it and nothing else. **A new scenario is
    run once under a directory whose name holds its markers**, before it is joined: its
@@ -2023,7 +2023,7 @@ stand-in at `env`.
 |---|---|---|
 | `first` | `build-by` `G1`, of `LABELS`, on `S1` and `I1`, to `g1.out` | status 0; the report has one `executed` line at least and no `hit` line: **a new store is all executions**; `g1.out/content-addressed-store/test/stdout` has one line, and one only, that starts with `test result: ok. `: **a test of the repository was run**, which the count of the compilers does not say |
 | `distribution` | `list` of `g1.out/build-cli/hlab-build` | five files and nothing else: `hlab-build`, `hlab-build-real`, `ld-linux-x86-64.so.2`, `libc.so.6`, `libm.so.6` |
-| `seed` | `same-tree` of `g1.out/build-cli/hlab-build` and of `built` | `same`: **the engine that an engine built is, byte for byte, the engine that built it**. `built` is what the request built, by the engine that it was given: at the gate, the bootstrap's |
+| `seed` | `same-tree` of `g1.out/build-cli/hlab-build` and of `built` | `same`: **the engine that an engine built is, byte for byte, the engine that built it**. `built` is what the request built, by the engine that it was given |
 | `second` | `build-by` `G2`, of `LABELS`, on `S2` and `I2`, to `g2.out` | `G2` is an executable file; status 0; all executions, as `first`; **the actions of its report are those of `first`** |
 | `agree` | `same-tree` of `g1.out` and of `g2.out` | `same`; or one line and no other, `differ: content-addressed-store/test/stdout`, and then **the two files differ by a duration alone**: each has one line, and one only, that starts with `test result: ok. ` and ends with `; finished in `, digits, a dot, digits and `s`, and with what follows `finished in ` taken out of that line the two texts are equal |
 | `control` | `same-tree` of `g1.out/build-cli` and of `g1.out/build-engine`; the comparison of `agree`, given the `stdout` of the store's test and a copy of it in which one name of a test is another | it does not print `same`; the comparison names the line of the test: **neither judge takes what differs** |
@@ -2135,8 +2135,7 @@ and ends with `.o`, plain; its reference. After `second`, the three are read onc
 
 ### The targets of the test product
 
-The gate builds the test product in its sixth step, outside any scenario, and reads
-nothing of that build. **A unit suite whose target left its build file would no longer
+A build of the test product is made outside any scenario, and nothing reads it. **A unit suite whose target left its build file would no longer
 run, and nothing would say so**: the replay named the 36 targets of the product. This
 scenario has the summary of the repository, `BASE`, and holds the product to a list.
 
@@ -2162,9 +2161,9 @@ scenario has the summary of the repository, `BASE`, and holds the product to a l
 - **What the list does not show, and what does.** That a build of a product builds every
   target of its projects and runs each test is the engine's: [`products`](#products), the
   step `product`. What a target of each kind restores is the rule's:
-  `distribution`, [`ocaml-native`](#ocaml-native). Of the test product itself, what the
-  gate then starts is missed at once when it is not restored: its seven binaries, and the
-  six tests that it gives to `checks`. **The archives of its six libraries and the two
+  `distribution`, [`ocaml-native`](#ocaml-native). Of the test product itself, what a
+  person then starts is missed at once when it is not restored: its seven binaries, and the
+  six tests that are given to `checks`. **The archives of its six libraries and the two
   streams of each test are looked at by nothing.**
 - **The tests of the language and of the package manager** are named by
   `F/ocaml-library-convention.affected`, fourteen and six, each with its library: the
@@ -2173,7 +2172,7 @@ scenario has the summary of the repository, `BASE`, and holds the product to a l
 ### What of the replay this scenario does not show
 
 - **The builds of the package and of the test products**, their launches and their warm
-  builds: they are steps of the gate, outside any scenario. The lists of the edits still
+  builds: they are made outside any scenario. The lists of the edits still
   cover their targets, through `affected`.
 - The first generation of the replay was built by the bootstrap's engine and the second by
   the one that it built. Here the first is built by the engine that the request built,
@@ -2221,9 +2220,9 @@ README](../../build-testkit/README.md#the-inspector).
 
 ## Where the scenarios of groups 5 and 6 are asked for
 
-**All thirteen are of the gate's list.** Each takes the place of a case that the gate ran
-through the script; none needs a program that the gate's host lacks, nor the network. The
-on-demand list is for those, and gains nothing here.
+**All thirteen are asked with the workspace.** Each takes the place of a case that the script
+ran; none needs the network, nor a program beyond those that a build of the repository needs.
+A scenario that did would be asked by name.
 
 | Scenario | What it compiles | Deadline |
 |---|---|---|
@@ -2249,9 +2248,8 @@ on-demand list is for those, and gains nothing here.
 - The two deadlines are [those of every case](#the-deadline-of-a-case): a bound, not a
   measure. A time that a verb of the box is given in these cases, 90,000 ms for a build
   and for a file that a link creates, ends what hangs.
-- **Not measured**: what the thirteen add to the gate. `ocaml-native` is the one that would
-  go to the on-demand list if the gate had to be shorter, since it alone compiles a real
-  archive.
+- **Not measured**: what the thirteen add to a run from nothing. `ocaml-native` alone
+  compiles a real archive.
 
 ## When a group leaves the script
 
@@ -2281,7 +2279,7 @@ with the replay:
 | `system/build-cli/tests/acceptance/run.sh`, its `README.md` | removed |
 | `system/build-cli/tests/acceptance/decode-artifacts.pl` | removed: the decoder is `inspector report`. The package manager's script read one report with it, and it left [with that script](../../package-systemtest/docs/cases.md#what-is-left-of-the-script-check-by-check) |
 | `system/build-cli/tests/acceptance/decode-summary.pl` | removed with the handoff replay, whose edits read two summaries with it: [`handoff`](#handoff) compares them by `inspector summary` |
-| `bootstrap/tests/handoff-replay.sh` | removed: what it asserted of the engine is [`handoff`](#handoff), and [what of the rest is carried, and what is lost](../../test-cli/docs/gate.md#what-the-replay-showed-that-the-gate-does-not), is with the gate that took its place |
+| `bootstrap/tests/handoff-replay.sh` | removed: what it asserted of the engine is [`handoff`](#handoff), and [what of it this scenario does not show](#what-of-the-replay-this-scenario-does-not-show) is with it |
 | `system/build-cli/tests/acceptance/fixtures/`, and `mmap-write.rs` beside it | `system/build-systemtest/fixtures/acceptance/`, the program at its root. `fixtures` of `build.cases` is the one place that names the directory: [`live-mmap`](#live-mmap) takes the program from it, and no case writes the path |
 | `system/build-cli/tests/verify.sh` | removed: it built the product `build` and started the script with the engine that it restored. What that suite showed of an engine that was built by the one before it is [the generations](#the-generations) of `handoff` |
 | `system/build-cli/tests/hidden-runs.sh` | removed: [`hidden-runs`](#hidden-runs) took its place, with two rows of the first engine that left when no test judged the seed any more; the two planted mistakes, of the rule of a relocatable program and of the bootstrap's recipe, each failed the script and the scenario. Not carried, with their reasons there: the comparison with a run that saw the toolchains, and the plan from a bundle by the first engine |
