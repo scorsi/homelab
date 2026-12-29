@@ -81,7 +81,7 @@ let with_fixture name run =
 let scenario ?(backend = "process") ?(runner = "tool:run") ?(environment = "[]")
     name namespace tests =
   Printf.sprintf
-    "(defscenario %s {:backend %S :environments {\"box\" %s} :grace-ms 500 :limits {:depth 37 :memory-bytes 123456 :processor-ms 71} :namespace %S :runner %S :runner-memory-bytes 134217728 :soft-deadline-ms 4000 :tests [%s]})\n"
+    "(defscenario %s {:asked :with-workspace :backend %S :environments {\"box\" %s} :grace-ms 500 :limits {:depth 37 :memory-bytes 123456 :processor-ms 71} :namespace %S :runner %S :runner-memory-bytes 134217728 :soft-deadline-ms 4000 :tests [%s]})\n"
     name backend environment namespace runner (Tools.list_text tests)
 
 let declare f project forms =
@@ -263,7 +263,7 @@ let line_cases () =
   let key = Option.get (Test_key.of_hex hex) in
   List.iter (fun (name, outcome, expected) ->
     test ("line: " ^ name) (fun () ->
-      text expected (Request.line outcome ~label:"alpha:first" ~test:"one two\nthree\\four" key)))
+      text expected (Request.line outcome ~label:"alpha:first" ~test:"one two\nthree\\four" (Some key))))
     ["hit", Request.Hit,
        "hit alpha:first one\\ two\\nthree\\\\four 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n";
      "pass", Ran (Pass, None),

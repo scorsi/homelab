@@ -36,7 +36,8 @@
 
 ; It builds nothing: the tool writes two files and the test reads four.
 (defscenario vectors
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
@@ -48,7 +49,8 @@
 
 ; It builds nothing: the objects are written by the tool and the package manager refuses them.
 (defscenario install-refusals
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
@@ -59,7 +61,8 @@
    :environments case-environments})
 
 (defscenario tool
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
@@ -71,7 +74,8 @@
                          {:directory "fixtures" :target "package-systemtest:tool-fixtures"})})
 
 (defscenario engine-handoff
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
@@ -82,7 +86,8 @@
    :environments case-environments})
 
 (defscenario package-declarations
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
@@ -93,7 +98,8 @@
    :environments case-environments})
 
 (defscenario configuration
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
@@ -104,7 +110,8 @@
    :environments case-environments})
 
 (defscenario work-directory
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
@@ -115,7 +122,8 @@
    :environments case-environments})
 
 (defscenario install
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
@@ -127,7 +135,8 @@
 
 ; Each test materializes a workspace and can cold-link two fixture programs.
 (defscenario candidate
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms 300000
    :grace-ms grace-ms
@@ -138,7 +147,8 @@
    :environments case-engine-environments})
 
 (defscenario installed-pair
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms 240000
    :grace-ms grace-ms
@@ -151,7 +161,8 @@
 ; Each of the three matrices replays hundreds of calls under the tracer, one command per site.
 ; Parsing the traces and judging every replay also needs more processor time than a short case.
 (defscenario install-faults
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms 600000
    :grace-ms grace-ms

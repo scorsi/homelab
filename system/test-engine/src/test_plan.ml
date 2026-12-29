@@ -56,7 +56,7 @@ type planned = {
   result_files : string list;
   files : file list;
   roots : root list;
-  key : Test_key.t;
+  key : Test_key.t option;
 }
 
 (* Refusals *)
@@ -842,7 +842,7 @@ let plan_scenario runner candidates {one = {scenario; _}; loaded; artifacts; pro
       | Artifact reference -> reference
       | Bytes bytes -> storing (fun () -> Store.hash_bytes bytes) in
     Test_key.File {path = file.path; executable = file.executable; reference} in
-  let shared_inputs =
+  let shared_inputs () =
     List.map input shared
     @ List.map (fun {directory; packages; _} -> Test_key.Root {path = directory; packages})
       roots
@@ -855,6 +855,15 @@ let plan_scenario runner candidates {one = {scenario; _}; loaded; artifacts; pro
            ["environment-" ^ name ^ ".stderr"; "environment-" ^ name ^ ".stdout"]) names) in
   let deadline_ms = scenario.soft_deadline_ms + scenario.grace_ms in
   let memory_bytes = scenario.runner_memory_bytes in
+  (* The key of a run, from its declaration. Nothing is hashed for a scenario asked by its name. *)
+  let key = match scenario.asked with
+    | F.By_name -> fun _ -> None
+    | F.With_workspace ->
+        let shared_inputs = shared_inputs () in
+        fun declaration ->
+          Some (Test_key.key (Test_key.encode
+            {program; arguments = []; environment = []; deadline_ms; memory_bytes;
+             states_class = true; result_files; inputs = input declaration :: shared_inputs})) in
   List.map (fun test ->
       let declaration =
         bytes "declaration.sexp"
@@ -862,14 +871,10 @@ let plan_scenario runner candidates {one = {scenario; _}; loaded; artifacts; pro
              {backend = scenario.backend; environments = names; grace_ms = scenario.grace_ms;
               limits = scenario.limits; namespace = scenario.namespace; scenario = scenario.label;
               soft_deadline_ms = scenario.soft_deadline_ms; test}) in
-      let run = {
-        Test_key.program; arguments = []; environment = []; deadline_ms; memory_bytes;
-        states_class = true; result_files; inputs = input declaration :: shared_inputs;
-      } in
       {scenario; test; capability = capability_of runner scenario; program; deadline_ms;
        memory_bytes; result_files;
        files = List.sort by_path (declaration :: unkeyed @ shared); roots;
-       key = Test_key.key (Test_key.encode run)}) scenario.tests
+       key = key declaration}) scenario.tests
 
 let plan ~runner ~capabilities index request labels =
   List.iter (fun label ->

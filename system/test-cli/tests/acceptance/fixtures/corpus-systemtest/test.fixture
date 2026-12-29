@@ -1,7 +1,8 @@
 (ns test (:require [test.core :refer [defscenario]]))
 
 (def corpus
-  {:backend "process"
+  {:asked :with-workspace
+   :backend "process"
    :runner "test-cli:runner"
    :namespace "corpus.cases"
    :environments {}

@@ -71,7 +71,7 @@ type root = { directory : string; candidate : Cas_ref.node; packages : Cas_ref.n
       are empty, and its program states its class.
     - [files] and [roots] are what it takes in, but the host paths; [files] is in bytewise
       order of paths.
-    - [key] is the key of the run. *)
+    - [key] is the key of the run: none for a scenario [By_name], whose runs are never kept. *)
 type planned = {
   scenario : Test_file.scenario;
   test : string;
@@ -82,7 +82,7 @@ type planned = {
   result_files : string list;
   files : file list;
   roots : root list;
-  key : Test_key.t;
+  key : Test_key.t option;
 }
 
 (** [plan ~runner ~capabilities index request labels] plans the scenarios of the labels: the

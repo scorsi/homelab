@@ -44,7 +44,7 @@ For a request that names scenarios by label:
 | P4 | [Load the namespace](#loading-a-scenario-namespace) of every scenario asked; then check each scenario; then check that every test is held. | `evaluation-…`, `test` |
 | P5 | For each project that has a scenario asked: [ask the build engine](#asking-the-build-engine) for its labels, and check what it reports. | `build`, `test` |
 | P6 | For each candidate that a scenario asked needs: [ask the package manager](#asking-the-package-manager). | `package` |
-| P7 | For each scenario asked, and each of its tests: the [run](test-files.md#from-a-scenario-to-its-runs), its inputs and its [key](reuse.md#the-key-of-a-run). | |
+| P7 | For each scenario asked, and each of its tests: the [run](test-files.md#from-a-scenario-to-its-runs), its inputs and, for a scenario `:with-workspace`, its [key](reuse.md#the-key-of-a-run). A run of a scenario `:by-name` has none. | |
 
 - The first refusal ends the request, with exit status 1, or 2 for `config`. Each step is done
   for every scenario asked before the next step begins: a mistake that P2 to P4 find, in any
@@ -346,6 +346,9 @@ What a run takes in, written under [`Test_work.inputs`](runs.md#the-run-director
 | `environments/E/DIRECTORY/…` | as installed | the files of a root | a root, by the references of its package nodes |
 | `environments/E/DIRECTORY/PATH` | as the file | each file of [the copy of the workspace](#what-the-request-gives) | a file, by its reference |
 | `environments/E/PATH` | no | [the build configuration of the request](#what-the-request-gives) | **its path, and nothing of its bytes** |
+
+"In the key" is of a run of a scenario `:with-workspace`: a run of a scenario `:by-name` is
+given the same inputs and has no key.
 
 - **An artifact is written from the store**, by the reference that the report gives, with
   `Store.materialize`, which verifies its bytes as it writes them. The store is the instance of

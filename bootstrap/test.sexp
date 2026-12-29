@@ -7,7 +7,8 @@
            {:path "host-config" :request :build-config}]})
 
 (defscenario pins
-  {:runner "test-cli:runner"
+  {:asked :by-name
+   :runner "test-cli:runner"
    :backend "process"
    :soft-deadline-ms 60000
    :grace-ms 5000

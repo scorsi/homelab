@@ -3,9 +3,9 @@
   {:export :public})
 
 (defmacro defscenario
-  "Declares the scenario name, whose value is the map fields. Every field is required: :backend,
-  :environments, :grace-ms, :limits, :namespace, :runner, :runner-memory-bytes, :soft-deadline-ms
-  and :tests. The name is defined as that value and marked :scenario; the test command checks the
+  "Declares the scenario name, whose value is the map fields. Every field is required: :asked,
+  :backend, :environments, :grace-ms, :limits, :namespace, :runner, :runner-memory-bytes,
+  :soft-deadline-ms and :tests. The name is defined as that value and marked :scenario; the test command checks the
   name and the fields once the test file is evaluated."
   [name fields]
   ; No form of the expansion may carry a location of this file, so that what def refuses is

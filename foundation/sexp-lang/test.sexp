@@ -2,7 +2,8 @@
   (:require [test.core :refer [defscenario]]))
 
 (defscenario host-parameters
-  {:runner "test-cli:runner"
+  {:asked :with-workspace
+   :runner "test-cli:runner"
    :backend "process"
    :soft-deadline-ms 60000
    :grace-ms 5000

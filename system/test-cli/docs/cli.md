@@ -33,7 +33,7 @@ test-command run --config FILE --workspace DIR --revision REVISION
 | `--package-config FILE` | The configuration of the package manager, given to `hlab-package` as its `--config`. |
 | `--store DIR` | An existing store instance: `hlab-build` publishes the build outputs there, `hlab-package` its nodes, and the test command the files of the passes. It is never created. |
 | `--index DIR` | The action index of the build engine. The test command only passes it on. |
-| `--passes DIR` | The [index of passes](../../test-engine/docs/reuse.md#the-index-of-passes). It is created when nothing is there; its parent directory must exist. |
+| `--passes DIR` | The [index of passes](../../test-engine/docs/reuse.md#the-index-of-passes). A request that has a run of a scenario `:with-workspace` opens it, and creates it when nothing is there; its parent directory must then exist. [A request whose every run is by name](#a-request) does neither. |
 | `--scratch DIR` | The scratch directory of the build engine. The test command only passes it on. |
 | `--trace FILE` | The execution trace that the build engine appends to. |
 | `--work DIR` | An existing directory, the [work directory](../../test-engine/docs/runs.md#the-work-directory): the command holds its lock for the whole request, makes its run directories there, the reports of the engine in `WORK/requests` and the private directories of `hlab-package` under `WORK/package`. **It is the test command's alone, and [holds nothing else](#the-work-directory-is-the-commands-alone)**: whatever is at `WORK/run` is removed. |
@@ -164,9 +164,11 @@ hidden-path ABSOLUTE_PATH
    that the work directory resolved to**: it is that path which planning uses and gives to
    `hlab-package`.
 3. Create `--out`, with one `mkdir`, which is also the check that it does not exist.
-4. [Plan](../../test-engine/docs/planning.md#sequence): every scenario asked, down to the key
-   of each of its runs. A refusal ends the request here: **nothing of a test was started**.
-5. Open the store, then the index of passes; resolve the [host
+4. [Plan](../../test-engine/docs/planning.md#sequence): every scenario asked, down to each of
+   its runs, with its key when its pass is kept. A refusal ends the request here: **nothing of
+   a test was started**.
+5. Open the store; open the index of passes, **when a run asked is of a scenario
+   `:with-workspace`**; resolve the [host
    paths](../../test-engine/docs/planning.md#materialization). Planning has opened the store
    before, and closed it, when a scenario asked places [a copy of the
    workspace](../../test-engine/docs/planning.md#what-the-request-gives).
@@ -178,6 +180,9 @@ hidden-path ABSOLUTE_PATH
   writes every line and every diagnostic of theirs and gives the exit status. What needs the
   lock, planning or the resolved paths is refused by the request, with the status of its code:
   `--out` at step 3, a capability that is not stated at step 4, the host paths at step 5.
+- **A request whose every run is of a scenario `:by-name` neither opens nor creates the index
+  of passes**: a `--passes` at which nothing is stays so. A request that has a run of each kind
+  opens it for the others.
 - A request goes on after a run that did not pass: every run asked is made or looked up.
 - A failure of the command itself, at any step, ends the request: a store that cannot be
   opened, an object that is missing or corrupt, an index of passes that cannot be written, a
@@ -211,22 +216,29 @@ hidden-path ABSOLUTE_PATH
 
 ### A run
 
-For a planned run, with its key:
+For a planned run:
 
 | # | Step | Then |
 |---|---|---|
-| 1 | [Look the key up](../../test-engine/docs/reuse.md#the-index-of-passes) in the index of passes. | a hit: step 2; a miss: step 3 |
+| 1 | **Of a scenario `:with-workspace`**: [look the key up](../../test-engine/docs/reuse.md#the-index-of-passes) in the index of passes. **Of a scenario `:by-name`**: nothing is looked up. | a hit: step 2; a miss, or a scenario by name: step 3 |
 | 2 | **Hit.** Create the directory of the run in the output and restore the files of the pass into it. Write the line `hit`. | done: nothing was started |
-| 3 | **Miss.** Look at the statement of the host capability of the scenario's backend. Absent: write the line `unavailable`; nothing is materialized or started. | done, or step 4 |
+| 3 | Look at the statement of the host capability of the scenario's backend. Absent: write the line `unavailable`; nothing is materialized or started. | done, or step 4 |
 | 4 | Make the run directory, [materialize](../../test-engine/docs/planning.md#materialization) what the run takes in, and run the program under supervision. | the [class](../../test-engine/docs/runs.md#classification) of the run |
-| 5 | **A pass**: [publish](../../test-engine/docs/reuse.md#the-index-of-passes) it, then create the directory of the run in the output and restore its files from the store, as a hit does. | step 7 |
-| 6 | **Another class**: create the directory of the run in the output and copy into it what the run left. | step 7 |
+| 5 | **A pass of a scenario `:with-workspace`**: [publish](../../test-engine/docs/reuse.md#the-index-of-passes) it, then create the directory of the run in the output and restore its files from the store, as a hit does. | step 7 |
+| 6 | **Another class, and every run of a scenario `:by-name`**: create the directory of the run in the output and copy into it what the run left. | step 7 |
 | 7 | Remove the run directory. Write the line of the class. | done |
 
 - **A recorded pass is reused whatever the capability is stated**: step 1 comes before step 3.
-- A pass is in the output only as the store gives it back: what is restored is what a later
-  hit restores. **A restoration that fails ends the request**, `store` or `store-corrupt`, and
-  the files that it had written stay in the output directory, which is then not to be used.
+- <a id="a-run-by-name"></a>**A run of a scenario `:by-name` is made each time it is asked**
+  (TEST-ADR-0001, "Reuse"). No key is computed for it, and no entry of the index of passes is
+  looked up or written for it. **Nothing that it wrote is put in the store**: its streams,
+  its statement and its result files are in the output as the run left them. **What it takes
+  in may be**: the files of a copy, the nodes of a candidate and what the engine builds are
+  put in the store while the request is planned, for a run by name as for another.
+- A pass that is kept is in the output only as the store gives it back: what is restored is
+  what a later hit restores. **A restoration that fails ends the request**, `store` or
+  `store-corrupt`, and the files that it had written stay in the output directory, which is
+  then not to be used.
 - The statement of a run is `RUN/out/statement`. It is copied whole, also when it is longer
   than the 4,097 bytes that were read of it.
 
@@ -240,10 +252,12 @@ OUT/PROJECT/SCENARIO/TEST/NAME         each result file: for a scenario, `report
                                        `environment-E.stdout` and `environment-E.stderr`
 ```
 
-- For a hit and for a pass, every file is there, restored from the store with mode `0644`.
-- For another class, a file is there when the [result](../../test-engine/docs/runs.md#the-result)
-  of the run gives it: a stream that was created, a statement that was read, whether it was
-  well formed or not, a result file that is a regular file. Each is copied with mode `0644`.
+- For a hit and for a pass that is kept, every file is there, restored from the store with
+  mode `0644`.
+- For another class, and for a run of a scenario `:by-name`, a file is there when the
+  [result](../../test-engine/docs/runs.md#the-result) of the run gives it: a stream that was
+  created, a statement that was read, whether it was well formed or not, a result file that is
+  a regular file. Each is copied with mode `0644`.
 - An unavailable run has a directory there, `OUT/PROJECT/SCENARIO/TEST`, and no file in it; it
   has no run directory, `WORK/run`, which is never made for it. A run that planning refused has
   nothing.
@@ -267,8 +281,9 @@ unavailable LABEL TEST KEY CAPABILITY
 ```
 
 - One line for each run, written when the run is done, in the order of the runs. `VERB` is
-  `hit`, `pass`, `failure`, `infrastructure-error` or `timeout`; `KEY` is the 64 hexadecimal
-  digits of the key of the run.
+  `hit`, `pass`, `failure`, `infrastructure-error` or `timeout`.
+- **`KEY` is the 64 hexadecimal digits of the key of the run, or the word `by-name`** for a
+  run of a scenario `:by-name`, which has no key. Such a run is never a `hit`.
 - The fields are separated by one space. A label and a key hold none; a test name that holds a
   space, a line feed or a backslash is written with `\ `, `\n` and `\\` for them.
 - Every line of both streams ends with a line feed.
@@ -301,8 +316,10 @@ diagnostic writes `\n`.
 
 ### What a second request does
 
-A request with the same inputs as one that passed starts nothing of a test: `hlab-build`
-executes no action, every run is a hit, and the output directory holds the same bytes.
+In a request with the same inputs as one that passed, `hlab-build` executes no action, and
+every run of a scenario `:with-workspace` whose pass is still in the index, with its blobs in
+the store, is a hit: nothing of it is started, and its files in the output directory have the
+same bytes. **Every run of a scenario `:by-name` is made again**, and what it writes may differ.
 
 **The same inputs include the same `--scratch`, by the path that it resolves to.** The engine
 [keys the scratch root](../../build-engine/docs/formats.md#action) of its actions, because
@@ -320,12 +337,18 @@ what an action writes may hold it: with another scratch directory it executes th
   decision of 2026-12-27 it is for later, outside the milestone M0007: nothing corrects it
   here, and the gate uses one scratch directory.
 
+The table is of the runs of scenarios `:with-workspace` whose passes are still there; a run of
+a scenario `:by-name` is made each time, whatever changed. Each row is of one change, with
+every other input of every run as it was: **a file of the workspace is also an input of every
+run that has [a copy of it](../../test-engine/docs/planning.md#what-the-request-gives)**, and
+those runs are made again when it changes, whatever its row says.
+
 | Change between two requests | Runs that are made again |
 |---|---|
 | none | none |
 | a comment in a test file, or anything that leaves the values of its scenarios equal | none |
 | a namespace that a scenario's import closure holds: a helper, `test.scenario`, `sexp-lang.core` | the runs of the scenarios whose closure holds it, and no other |
-| a field of a scenario | the runs of that scenario |
+| a field of a scenario, but `:asked` | the runs of that scenario |
 | a source of an artifact that a scenario places, or of a package of its candidate, that changes its bytes | the runs of the scenarios that place it |
 | a source that leaves every artifact as it was | none |
 | the runner rebuilt to other bytes | every run |
@@ -408,6 +431,11 @@ suite](verification.md).
   action, starts no process of a test and prints `hit`; one with another scratch directory
   starts no process of a test and prints `hit` (`M0007 2`);
 - the steps of `ordered-steps` are in its report in the order in which they ran (`M0007 3`);
+- a scenario `:by-name`, named twice, runs twice, its lines have `by-name` where a key is, and
+  the index of passes holds what it held and the store no file that the runs wrote; a request
+  whose every run is by name leaves a `--passes` at which nothing is as it was (`M0017 8`,
+  `ADR-2` "named twice");
+- a request that names a scenario of each kind keeps the pass of the one and not of the other;
 - each row of [what a second request does](#what-a-second-request-does): the runs that are made
   again are exactly those of the row, and no OCaml target is rebuilt for a change of a
   namespace (`M0007 4`, `ADR-2` "Edit a helper");

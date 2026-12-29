@@ -17,7 +17,8 @@
             {:directory "repo" :request :workspace}]})
 
 (defscenario corruption
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
@@ -28,7 +29,8 @@
    :environments store-environments})
 
 (defscenario published-table
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
@@ -39,7 +41,8 @@
    :environments store-environments})
 
 (defscenario special-files
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
@@ -50,7 +53,8 @@
    :environments store-environments})
 
 (defscenario source-replay
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
@@ -61,7 +65,8 @@
    :environments store-environments})
 
 (defscenario callers
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms executable-case-deadline-ms
    :grace-ms grace-ms
@@ -75,7 +80,8 @@
                    {:directory "binding" :target "content-addressed-store:ocaml-binding-test"}])}})
 
 (defscenario concurrency
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
@@ -86,7 +92,8 @@
    :environments store-environments})
 
 (defscenario crash
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms

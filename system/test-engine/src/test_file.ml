@@ -11,11 +11,14 @@ type content =
   | Workspace of { directory : string }
   | Build_config of { path : string }
 
+type asked = With_workspace | By_name
+
 type limits = { depth : int; memory_bytes : int; processor_ms : int }
 
 type scenario = {
   name : string;
   label : string;
+  asked : asked;
   backend : string;
   environments : (string * content list) list;
   grace_ms : int;
@@ -79,8 +82,8 @@ let invalid fmt = Printf.ksprintf (fun text -> raise (Invalid text)) fmt
 let keyword name = V.Keyword {V.namespace = None; name}
 
 let fields =
-  ["backend"; "environments"; "grace-ms"; "limits"; "namespace"; "runner"; "runner-memory-bytes";
-   "soft-deadline-ms"; "tests"]
+  ["asked"; "backend"; "environments"; "grace-ms"; "limits"; "namespace"; "runner";
+   "runner-memory-bytes"; "soft-deadline-ms"; "tests"]
 
 (* An integer from 1 to the largest of the product, which is that of OCaml; [Error] has an integer
    above it, in decimal. *)
@@ -248,6 +251,10 @@ let check ~project ~name ~defined_at budget value =
       | Some (Ok n) -> n
       | Some (Error n) -> invalid "field :%s: %s is above %d" name n max_int
       | None -> invalid "field :%s: expected an integer from 1" name in
+    let asked = match field "asked" with
+      | V.Keyword {namespace = None; name = "with-workspace"} -> With_workspace
+      | V.Keyword {namespace = None; name = "by-name"} -> By_name
+      | _ -> invalid "field :asked: expected :with-workspace or :by-name" in
     let backend = text "backend" is_name "a name" in
     let environments = environments budget (field "environments") in
     let grace_ms = integer "grace-ms" in
@@ -260,8 +267,8 @@ let check ~project ~name ~defined_at budget value =
     if soft_deadline_ms > max_int - grace_ms then
       invalid "field :soft-deadline-ms: the deadline with its grace is out of range";
     let scenario =
-      {name; label = project ^ ":" ^ name; backend; environments; grace_ms; limits; namespace;
-       runner; runner_memory_bytes; soft_deadline_ms; tests; defined_at} in
+      {name; label = project ^ ":" ^ name; asked; backend; environments; grace_ms; limits;
+       namespace; runner; runner_memory_bytes; soft_deadline_ms; tests; defined_at} in
     let length = declaration_length budget scenario in
     List.iter (fun test ->
         if length test > max_declaration_length then

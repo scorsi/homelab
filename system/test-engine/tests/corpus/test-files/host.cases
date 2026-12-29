@@ -51,8 +51,8 @@ chain evaluating
 
 case test-header-core-false-can-declare-by-hand
 in (ns test {:sexp-lang/core false})
-in (def ^:scenario hand {:backend "p" :environments {} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.ops" :runner "kit:r" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["example"]})
-scenario kit:hand 2:17 {:backend "p" :environments {} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.ops" :runner "kit:r" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["example"]}
+in (def ^:scenario hand {:asked :with-workspace :backend "p" :environments {} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.ops" :runner "kit:r" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["example"]})
+scenario kit:hand 2:17 {:asked :with-workspace :backend "p" :environments {} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.ops" :runner "kit:r" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["example"]}
 declaration {:backend "p" :environments [] :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.ops" :scenario "kit:hand" :soft-deadline-ms 1 :test "example"}
 
 case test-header-core-true
@@ -117,13 +117,13 @@ empty
 
 case hand-mark-and-macro-mark-override
 in (ns test (:require [test.core :refer [defscenario]]))
-in (def fields {:backend "p" :environments {} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.ops" :runner "kit:r" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["example"]})
+in (def fields {:asked :with-workspace :backend "p" :environments {} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.ops" :runner "kit:r" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["example"]})
 in (def ^{:scenario false} ignored fields)
 in (def ^:scenario hand fields)
 in (defscenario ^{:scenario false} overridden fields)
-scenario kit:hand 4:17 {:backend "p" :environments {} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.ops" :runner "kit:r" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["example"]}
+scenario kit:hand 4:17 {:asked :with-workspace :backend "p" :environments {} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.ops" :runner "kit:r" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["example"]}
 declaration {:backend "p" :environments [] :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.ops" :scenario "kit:hand" :soft-deadline-ms 1 :test "example"}
-scenario kit:overridden 5:33 {:backend "p" :environments {} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.ops" :runner "kit:r" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["example"]}
+scenario kit:overridden 5:33 {:asked :with-workspace :backend "p" :environments {} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.ops" :runner "kit:r" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["example"]}
 declaration {:backend "p" :environments [] :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.ops" :scenario "kit:overridden" :soft-deadline-ms 1 :test "example"}
 
 case macro-non-symbol-name
@@ -193,8 +193,8 @@ chain evaluating
 
 case pure-test-namespace
 in (ns test (:require [test.pure :as pure] [test.core :refer [defscenario]]))
-in (defscenario named {:backend pure/process-backend :environments {} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.ops" :runner "kit:r" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["example"]})
-scenario kit:named 2:14 {:backend "process" :environments {} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.ops" :runner "kit:r" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["example"]}
+in (defscenario named {:asked :with-workspace :backend pure/process-backend :environments {} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.ops" :runner "kit:r" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["example"]})
+scenario kit:named 2:14 {:asked :with-workspace :backend "process" :environments {} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.ops" :runner "kit:r" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["example"]}
 declaration {:backend "process" :environments [] :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.ops" :scenario "kit:named" :soft-deadline-ms 1 :test "example"}
 
 case no-native-require

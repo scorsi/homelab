@@ -271,7 +271,7 @@ let no_run f =
 let scenario ?(backend = "process") ?(env = "{}") ?(runner = "tool:run")
     ?(tests = "[\"good\"]") name namespace =
   Printf.sprintf
-    "(defscenario %s {:backend %S :environments %s :grace-ms 41 :limits {:depth 37 :memory-bytes 123456 :processor-ms 71} :namespace %S :runner %S :runner-memory-bytes 987654 :soft-deadline-ms 303 :tests %s})\n"
+    "(defscenario %s {:asked :with-workspace :backend %S :environments %s :grace-ms 41 :limits {:depth 37 :memory-bytes 123456 :processor-ms 71} :namespace %S :runner %S :runner-memory-bytes 987654 :soft-deadline-ms 303 :tests %s})\n"
     name backend env namespace runner tests
 
 let declarations f project forms =
@@ -868,7 +868,7 @@ let runner_files () =
    artifact_file "runner/sidecar" false (sidecar_ref ())]
 
 let expected_scenario f project name line environments tests : F.scenario =
-  {name; label = project ^ ":" ^ name; backend = "process"; environments;
+  {name; label = project ^ ":" ^ name; asked = With_workspace; backend = "process"; environments;
    grace_ms = 41; limits = {depth = 37; memory_bytes = 123456; processor_ms = 71};
    namespace = project ^ ".cases"; runner = "tool:run"; runner_memory_bytes = 987654;
    soft_deadline_ms = 303; tests; defined_at = site (scenario_file f project) line 14}
@@ -913,9 +913,13 @@ let expected_plan ?(given = []) f (scenario : F.scenario) test environment_text 
       ["report"; "environment-box.stderr"; "environment-box.stdout"; "environment-z.stderr"; "environment-z.stdout"]
     | "[\"box\"]" -> ["report"; "environment-box.stderr"; "environment-box.stdout"]
     | _ -> ["report"] in
-  let key = Option.get (Test_key.of_hex (expected_key ~given files roots result_files)) in
+  let key = Test_key.of_hex (expected_key ~given files roots result_files) in
   {scenario; test; capability = "linux-process"; program = "runner/run"; deadline_ms = 344;
    memory_bytes = 987654; result_files; files; roots; key}
+
+(* The key of a run of a scenario asked with the workspace. *)
+let key_of (planned : Plan.planned) = Option.get planned.key
+let hex_key planned = Test_key.hex (key_of planned)
 
 let inspect_plan (wanted : Plan.planned) (actual : Plan.planned) =
   text wanted.scenario.label actual.scenario.label;
@@ -934,7 +938,7 @@ let inspect_plan (wanted : Plan.planned) (actual : Plan.planned) =
     List.map (fun (r : Plan.root) -> r.directory, node_text r.candidate, List.map node_text r.packages) p.roots
     |> List.sort compare in
   check "root paths, candidates or package nodes differ" (roots wanted = roots actual);
-  text (Test_key.hex wanted.key) (Test_key.hex actual.key)
+  text (hex_key wanted) (hex_key actual)
 
 let store f run =
   Store.create f.request.store ~layout_version:1l ~algorithm:"b3" ~encoding:"none";
@@ -1257,7 +1261,7 @@ let request_snapshot directory f handle =
       check "the build configuration must not be executable" (not actual.executable)
     else check ("wrong reference, bytes or executable flag: " ^ want.path) (want = actual))
     wanted_files run.files;
-  text (Test_key.hex expected.key) (Test_key.hex run.key);
+  text (hex_key expected) (hex_key run);
   List.iter (fun (path, _, bytes) ->
     check ("workspace file not stored: " ^ path) (Store.contains handle (Store.hash_bytes bytes))) source_files;
   commands f [build f "omega" "omega.report" ["tool:files"; "tool:run"]];
@@ -1312,7 +1316,7 @@ let request_key_changes () =
         let before = request_plan f in
         mutate f payload;
         let after = request_plan f in
-        check "the workspace change did not change the key" (not (Test_key.equal before.key after.key));
+        check "the workspace change did not change the key" (not (Test_key.equal (key_of before) (key_of after)));
         let call = build f "omega" "omega.report" ["tool:run"] in
         commands f [call; call])))
     ["workspace edit changes the run key", (fun _ path -> write path "new bytes");
@@ -1327,16 +1331,16 @@ let request_key_changes () =
       let before = request_plan f in
       write f.request.build_config changed_config_bytes;
       let after = request_plan f in
-      check "the configuration change changed the key" (Test_key.equal before.key after.key);
+      check "the configuration change changed the key" (Test_key.equal (key_of before) (key_of after));
       let declare contents =
         declarations f "omega" [scenario ~env:(environment contents) "later" "omega.cases"] in
       declare [configuration_content "other/config"];
       let moved = request_plan f in
-      check "moving the build configuration kept the key" (not (Test_key.equal after.key moved.key));
+      check "moving the build configuration kept the key" (not (Test_key.equal (key_of after) (key_of moved)));
       declare [];
       let removed = request_plan f in
       check "removing the build configuration kept its old key"
-        (not (Test_key.equal after.key removed.key || Test_key.equal moved.key removed.key));
+        (not (Test_key.equal (key_of after) (key_of removed) || Test_key.equal (key_of moved) (key_of removed)));
       let call = build f "omega" "omega.report" ["tool:run"] in
       commands f (List.init 4 (fun _ -> call))))
 

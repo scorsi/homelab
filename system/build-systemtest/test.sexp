@@ -14,7 +14,8 @@
 (def runner-memory-bytes 268435456)
 
 (defscenario installed-evaluates
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
@@ -41,7 +42,8 @@
              :target "build-systemtest:sample-project" :artifact "farewell.txt"}]}})
 
 (defscenario ordered-steps
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
@@ -52,7 +54,8 @@
    :environments {}})
 
 (defscenario fresh-environments
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
@@ -69,7 +72,8 @@
 (def distribution-deadline-ms 110000)
 
 (defscenario distribution
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms distribution-deadline-ms
    :grace-ms grace-ms
@@ -98,7 +102,8 @@
               {:directory "tools" :target inspector-target}]}})
 
 (defscenario witness-starts
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
@@ -109,7 +114,8 @@
    :environments {"moved" [moved-witness]}})
 
 (defscenario inspector
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
@@ -147,7 +153,8 @@
 
 ; Six plans and several inspections of short vectors, without invoking a toolchain.
 (defscenario vectors
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
@@ -159,7 +166,8 @@
 
 ; The gate's hidden request: two plans and one evaluation, without invoking a toolchain.
 (defscenario hidden-runs
-  {:runner runner
+  {:asked :by-name
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
@@ -171,7 +179,8 @@
 
 ; These five tests evaluate and summarize workspaces without compiling.
 (defscenario summarize
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
@@ -184,7 +193,8 @@
 ; It starts no compiler: the ordinary deadline leaves room for a copy of the workspace and three
 ; short commands of the engine.
 (defscenario manifest-name
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
@@ -196,7 +206,8 @@
 
 ; It starts no compiler: a copy of the workspace and three evaluations of it.
 (defscenario neighbours
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
@@ -208,7 +219,8 @@
 
 ; It starts no compiler: three environments, each with four short commands of the engine.
 (defscenario manifest-kind
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
@@ -220,7 +232,8 @@
 
 ; It starts no compiler: a copy of the workspace and five short commands of the engine.
 (defscenario nested
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
@@ -236,7 +249,8 @@
 
 ; Builds the Rust chain and two native archives, and compiles the independent oracles.
 (defscenario crate-chain
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms compiling-case-deadline-ms
    :grace-ms grace-ms
@@ -248,7 +262,8 @@
 
 ; Only transitive-convention starts the stand-in: four cold compilations, then three more.
 (defscenario affected-summary
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms compiling-case-deadline-ms
    :grace-ms grace-ms
@@ -261,7 +276,8 @@
 ; A copy of the workspace, then up to nine compilations by a cold compiler in one test.
 
 (defscenario producer
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms compiling-case-deadline-ms
    :grace-ms grace-ms
@@ -274,7 +290,8 @@
 ; Each test copies the workspace and makes one build of up to three compilations.
 
 (defscenario failure
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms compiling-case-deadline-ms
    :grace-ms grace-ms
@@ -286,7 +303,8 @@
 
 ; They start no compiler: the ordinary deadline is far above the seconds that their tests take.
 (defscenario limits
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
@@ -297,7 +315,8 @@
    :environments case-environments})
 
 (defscenario language
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
@@ -308,7 +327,8 @@
    :environments case-environments})
 
 (defscenario links
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms compiling-case-deadline-ms
    :grace-ms grace-ms
@@ -319,7 +339,8 @@
    :environments case-environments})
 
 (defscenario store-create
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms compiling-case-deadline-ms
    :grace-ms grace-ms
@@ -330,7 +351,8 @@
    :environments case-environments})
 
 (defscenario crash
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms compiling-case-deadline-ms
    :grace-ms grace-ms
@@ -342,7 +364,8 @@
 
 ; Three compilations that succeed, one of them by the test itself, each with cold compiler caches.
 (defscenario test-stages
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms compiling-case-deadline-ms
    :grace-ms grace-ms
@@ -358,7 +381,8 @@
                        {:directory "tracer" :target "test-testkit:tracer"})})
 
 (defscenario directory-listing-errors
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms compiling-case-deadline-ms
    :grace-ms grace-ms
@@ -371,7 +395,8 @@
 
 ; Allows a cold compile followed by the 78 refusal layouts, or two cold compiles beside the index.
 (defscenario write-paths
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms compiling-case-deadline-ms
    :grace-ms grace-ms
@@ -382,7 +407,8 @@
    :environments case-environments})
 
 (defscenario index-size
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms compiling-case-deadline-ms
    :grace-ms grace-ms
@@ -393,7 +419,8 @@
    :environments case-environments})
 
 (defscenario live
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms compiling-case-deadline-ms
    :grace-ms grace-ms
@@ -405,7 +432,8 @@
 
 ; Each test compiles a Rust action, and the mapped edits also compile the writer.
 (defscenario live-mmap
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms compiling-case-deadline-ms
    :grace-ms grace-ms
@@ -417,7 +445,8 @@
 
 ; Each test compiles an action while its report pipe is full.
 (defscenario blocked-report
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms compiling-case-deadline-ms
    :grace-ms grace-ms
@@ -429,7 +458,8 @@
 
 ; Compiles the fixture, including two builds that share a scratch directory in one test.
 (defscenario scratch
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms compiling-case-deadline-ms
    :grace-ms grace-ms
@@ -441,7 +471,8 @@
 
 ; It starts no compiler: a copy of the workspace and ten short commands of the engine.
 (defscenario consumers
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
@@ -453,7 +484,8 @@
 
 ; Allow time for the store archive to compile with the pinned Rust toolchain, then two lookups.
 (defscenario store-layout
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms 90000
    :grace-ms grace-ms
@@ -466,7 +498,8 @@
 ; Use the compiling-case deadline for judging the traces and their controls.
 ; Allow more processor time because the judge's cost grows with the length of the root.
 (defscenario evaluate-effects
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms compiling-case-deadline-ms
    :grace-ms grace-ms
@@ -477,7 +510,8 @@
    :environments case-traced-environments})
 
 (defscenario reader-limits
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
@@ -490,7 +524,8 @@
 ; The seven steps took 3.4 s in the runner. They build data and plan the Rust archive without
 ; compiling it; the ordinary deadline allows for a cold workspace copy and graph resolution.
 (defscenario exports
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
@@ -504,7 +539,8 @@
 ; of its 150 s command budget. Allow for the evaluator's corpus and long limit checks as well as
 ; both cold links, with 30 s beyond the build's own bound for environment setup and assertions.
 (defscenario read-only-toolchains
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms 630000
    :grace-ms grace-ms
@@ -516,7 +552,8 @@
 
 ; The checker decodes the description and judges the original and eight changed inputs.
 (defscenario describe
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
@@ -529,7 +566,8 @@
 ; The cold build, independent archive and test builds, and subsequent requests took 100.3 s
 ; in the runner. Keep the compiling deadline for the two cold test compilations and the oracle.
 (defscenario store
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms compiling-case-deadline-ms
    :grace-ms grace-ms
@@ -542,7 +580,8 @@
 ; An isolated cold caller build took 34.0 s. Allow the 180 s build bound for a loaded host,
 ; with time left for setup, the warm build and the two rule refusals.
 (defscenario c-abi
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms compiling-case-deadline-ms
    :grace-ms grace-ms
@@ -554,7 +593,8 @@
 
 ; One compiler start behind the stand-in.
 (defscenario toolchain-scope
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms compiling-case-deadline-ms
    :grace-ms grace-ms
@@ -566,7 +606,8 @@
 
 ; Three links of one Rust source and a C test, with the pinned toolchains.
 (defscenario toolchains
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms compiling-case-deadline-ms
    :grace-ms grace-ms
@@ -578,7 +619,8 @@
 
 ; Three compiler starts behind the stand-in, in watch and external-candidate.
 (defscenario common-language
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms compiling-case-deadline-ms
    :grace-ms grace-ms
@@ -591,7 +633,8 @@
 
 ; About twenty starts of the pinned OCaml compiler, on five small sources.
 (defscenario ocaml-discovery
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms compiling-case-deadline-ms
    :grace-ms grace-ms
@@ -603,7 +646,8 @@
 
 ; About sixty starts of the pinned OCaml compiler, including six independent compilations.
 (defscenario ocaml-compilation
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms compiling-case-deadline-ms
    :grace-ms grace-ms
@@ -615,7 +659,8 @@
 
 ; Seven starts of the compiler behind the stand-in, on sources of a few lines.
 (defscenario products
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms compiling-case-deadline-ms
    :grace-ms grace-ms
@@ -627,7 +672,8 @@
 
 ; Every build is refused before execution; the other commands are plans.
 (defscenario catalog-errors
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
@@ -639,7 +685,8 @@
 
 ; A cold witness build and one intentionally failing Rust compilation.
 (defscenario artifacts
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms compiling-case-deadline-ms
    :grace-ms grace-ms
@@ -650,7 +697,8 @@
    :environments case-environments})
 
 (defscenario data-files
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms soft-deadline-ms
    :grace-ms grace-ms
@@ -664,7 +712,8 @@
 ; the OCaml compiler and linker, independently reproduces the archives and links, and builds again
 ; after edits to the test input, the C header and the link declarations.
 (defscenario ocaml-native
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms 300000
    :grace-ms grace-ms
@@ -677,7 +726,8 @@
 ; A cold run took 80 s in the runner: 48 s to build both engine tests and 25 s to replay the
 ; boundary test with real compilers. Keep the compiling deadline for both cold links and the replay.
 (defscenario boundary-real
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms compiling-case-deadline-ms
    :grace-ms grace-ms
@@ -690,7 +740,8 @@
 ; Two cold generations, three warm builds and seven edits. Reading three repository summaries
 ; also needs a larger evaluation processor budget than the other cases.
 (defscenario handoff
-  {:runner runner
+  {:asked :with-workspace
+   :runner runner
    :backend backend
    :soft-deadline-ms 1200000
    :grace-ms grace-ms

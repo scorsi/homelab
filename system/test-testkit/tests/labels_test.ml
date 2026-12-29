@@ -37,7 +37,7 @@ type entry =
 
 let make root = function
   | Test (directory, names) ->
-      let scenario name = "(defscenario " ^ name ^ "\n  {})\n" in
+      let scenario name = "(defscenario " ^ name ^ "\n  {:asked :with-workspace})\n" in
       write (root // directory // "test.sexp")
         ("(ns test)\n" ^ String.concat "" (List.map scenario names))
   | File (path, text) -> write (root // path) text

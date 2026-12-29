@@ -14,6 +14,10 @@ type content =
   | Build_config of { path : string }
       (** [:request :build-config]: the build configuration of the request *)
 
+(** How a scenario is asked: with the workspace, its passes kept and reused; or by its name
+    alone, each of its runs made each time and never kept. *)
+type asked = With_workspace | By_name
+
 type limits = { depth : int; memory_bytes : int; processor_ms : int }
 
 (** A scenario that passed the checks of the reference. [environments] is in bytewise order of
@@ -23,6 +27,7 @@ type limits = { depth : int; memory_bytes : int; processor_ms : int }
 type scenario = {
   name : string;
   label : string;  (** [PROJECT:NAME] *)
+  asked : asked;
   backend : string;
   environments : (string * content list) list;
   grace_ms : int;

@@ -47,7 +47,7 @@ let fixture work =
 |};
   write (work / "system/unrelated/test.sexp") {|(ns test (:require [test.core :refer [defscenario]]))
 (def unrelated-helper "another backend")
-(defscenario unrelated {:backend "another" :environments {} :grace-ms 1
+(defscenario unrelated {:asked :with-workspace :backend "another" :environments {} :grace-ms 1
   :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "unrelated.only"
   :runner "unrelated:runner" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests [unrelated-helper]})
 |}
@@ -82,7 +82,8 @@ let normalized (s : F.scenario) =
     |> String.concat " "
   in
   Printf.sprintf
-    "{:backend %s :environments {%s} :grace-ms %d :limits %s :namespace %s :runner %s :runner-memory-bytes %d :soft-deadline-ms %d :tests %s}\n"
+    "{:asked %s :backend %s :environments {%s} :grace-ms %d :limits %s :namespace %s :runner %s :runner-memory-bytes %d :soft-deadline-ms %d :tests %s}\n"
+    (match s.asked with With_workspace -> ":with-workspace" | By_name -> ":by-name")
     (quote s.backend) environments s.grace_ms (limits_text s.limits) (quote s.namespace)
     (quote s.runner) s.runner_memory_bytes s.soft_deadline_ms (vector quote s.tests)
 
@@ -225,7 +226,7 @@ let header = "(ns test (:require [test.core :refer [defscenario]]))\n"
 let request_contents work =
   let run contents =
     let source = header ^ Printf.sprintf
-      {|(defscenario demo {:backend "p" :environments {"host" [%s]}
+      {|(defscenario demo {:asked :with-workspace :backend "p" :environments {"host" [%s]}
   :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.probe"
   :runner "kit:r" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["probe"]})
 |} contents in
@@ -279,21 +280,21 @@ let repeated work =
   let original =
     header ^ {|
 (def common {:depth 10000 :memory-bytes 2000 :processor-ms 30})
-(defscenario zebra {:tests ["z" "a"] :backend "process" :environments {"host" []}
+(defscenario zebra {:asked :with-workspace :tests ["z" "a"] :backend "process" :environments {"host" []}
   :grace-ms 7 :limits common :namespace "kit.probe" :runner "kit:runner"
   :runner-memory-bytes 1000 :soft-deadline-ms 20})
-(defscenario alpha {:tests ["q"] :backend "process" :environments {} :grace-ms 7
+(defscenario alpha {:asked :with-workspace :tests ["q"] :backend "process" :environments {} :grace-ms 7
   :limits common :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 1000
   :soft-deadline-ms 20})
 |}
   in
   let edited =
     header ^ {|; Same scenarios, with reordered definitions and an inlined helper.
-(defscenario alpha {:tests ["q"] :backend (str "pro" "cess") :environments {} :grace-ms 7
+(defscenario alpha {:asked :with-workspace :tests ["q"] :backend (str "pro" "cess") :environments {} :grace-ms 7
   :limits {:depth 10000 :processor-ms 30 :memory-bytes 2000} :namespace "kit.probe"
   :runner "kit:runner" :runner-memory-bytes 1000 :soft-deadline-ms 20})
 (def renamed {:memory-bytes 2000 :processor-ms 30 :depth 10000})
-(defscenario zebra {:backend "process" :environments {"host" []} :grace-ms 7 :limits renamed
+(defscenario zebra {:asked :with-workspace :backend "process" :environments {"host" []} :grace-ms 7 :limits renamed
   :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 1000 :soft-deadline-ms 20
   :tests ["z" "a"]})
 |}
@@ -357,7 +358,7 @@ let environment_path_bound work =
   check "fixture path has 4000 bytes" (String.length exact = 4_000);
   let run path =
     let source = header ^ Printf.sprintf
-      {|(defscenario edge {:backend "p" :environments {"host" [{:path "%s" :target "kit:t" :artifact "probe"}]}
+      {|(defscenario edge {:asked :with-workspace :backend "p" :environments {"host" [{:path "%s" :target "kit:t" :artifact "probe"}]}
    :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.probe"
    :runner "kit:r" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["probe"]})
 |} path in
@@ -386,7 +387,7 @@ let declaration_limit work =
   let source tests =
     let envs = String.concat " " (List.map (fun name -> quote name ^ " []") names) in
     header ^ Printf.sprintf
-      "(defscenario edge {:backend \"p\" :environments {%s} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace \"kit.edge\" :runner \"kit:r\" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests %s})\n"
+      "(defscenario edge {:asked :with-workspace :backend \"p\" :environments {%s} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace \"kit.edge\" :runner \"kit:r\" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests %s})\n"
       envs (vector quote tests)
   in
   let run tests =

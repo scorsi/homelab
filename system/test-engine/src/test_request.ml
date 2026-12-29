@@ -59,11 +59,12 @@ let class_name : R.class_ -> string = function
   | Timeout -> "timeout"
 
 let line outcome ~label ~test key =
+  let key = Option.fold key ~none:"by-name" ~some:Test_key.hex in
   let verb, more = match outcome with
     | Hit -> "hit", []
     | Ran (class_, _) -> class_name class_, []
     | Unavailable capability -> "unavailable", [capability] in
-  String.concat " " (verb :: label :: Test_file.test_field test :: Test_key.hex key :: more) ^ "\n"
+  String.concat " " (verb :: label :: Test_file.test_field test :: key :: more) ^ "\n"
 
 (* Why a run is neither a hit nor a pass. *)
 let reason_of = function
@@ -165,7 +166,7 @@ type session = {
   places : places;
   work : Test_work.t;
   store : Store.store;
-  index : Test_passes.t;
+  index : Test_passes.t Lazy.t;  (* forced for a run that has a key, and for no other *)
   host_paths : string list;
 }
 
@@ -181,20 +182,22 @@ let make_run session (planned : Plan.planned) =
                ~host_paths:session.host_paths) in
   let result = R.run run made in
   let left = files_left run result in
-  (match result.class_ with
-   | Pass ->
+  (match result.class_, planned.key with
+   | Pass, Some key ->
        restore session planned
-         (succeed (Test_passes.publish session.index session.store planned.key left))
-   | Failure | Infrastructure_error | Timeout ->
+         (succeed (Test_passes.publish (Lazy.force session.index) session.store key left))
+   | Pass, None | (Failure | Infrastructure_error | Timeout), _ ->
        let into = create_output session.places planned in
        List.iter (fun (name, path) -> copy path (into / name)) left);
   held (Test_work.remove session.work);
   Ran (result.class_, result.reason)
 
 let answer session (planned : Plan.planned) =
-  let found =
-    succeed (Test_passes.lookup session.index session.store planned.key
-               ~names:(pass_names planned)) in
+  let found = match planned.key with
+    | None -> Test_passes.Miss
+    | Some key ->
+        succeed (Test_passes.lookup (Lazy.force session.index) session.store key
+                   ~names:(pass_names planned)) in
   let outcome = match found with
     | Test_passes.Hit files -> restore session planned files; Hit
     | Test_passes.Miss ->
@@ -300,7 +303,11 @@ let make ~runner configuration (request : Plan.request) places labels work ~give
     planned_of (Plan.plan ~runner ~capabilities:configuration.capabilities projects request
                   labels) in
   Store.with_store request.store (fun store ->
-      let index = succeed (Test_passes.open_ places.passes) in
+      let index = lazy (succeed (Test_passes.open_ places.passes)) in
+      (* Before the host paths, which are those of what exists. A request whose every run is of a
+         scenario by name neither opens the index nor makes it. *)
+      if List.exists (fun (planned : Plan.planned) -> Option.is_some planned.key) runs then
+        ignore (Lazy.force index);
       let host_paths = resolve_host_paths runner configuration request places ~given_work in
       let session =
         {runner; configuration; request; places; work; store; index; host_paths} in

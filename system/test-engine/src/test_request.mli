@@ -1,5 +1,6 @@
 (** A request, end to end ([system/test-cli/docs/cli.md], "A request"): planning, then for each
-    run a lookup in the index of passes and, on a miss, a run under supervision. *)
+    run a lookup in the index of passes and, on a miss, a run under supervision. A run of a
+    scenario by name is made without a lookup and is not kept. *)
 
 (** What the configuration of the test command states
     ([system/test-cli/docs/cli.md], "Configuration"). *)
@@ -52,5 +53,6 @@ val run :
   int
 
 (** The line of a run, with its line feed: [VERB LABEL TEST KEY], and the capability after
-    one more space for [unavailable]. *)
-val line : outcome -> label:string -> test:string -> Test_key.t -> string
+    one more space for [unavailable]. A run without a key, of a scenario by name, has the word
+    [by-name] in its place. *)
+val line : outcome -> label:string -> test:string -> Test_key.t option -> string

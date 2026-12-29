@@ -440,6 +440,7 @@ The value of a scenario is a map with exactly these keys. Every field is require
 
 | Key | Value | Is |
 |---|---|---|
+| `:asked` | the keyword `:with-workspace` or `:by-name` | [How the scenario is asked](#how-a-scenario-is-asked), and whether its passes are kept. |
 | `:backend` | a string, a name | The [backend](../../test-runner/docs/backends.md) that provides the environments. |
 | `:environments` | a map from strings, environment names, to vectors of [contents](#contents) | The environments, and what each holds when it starts. A vector may be empty. |
 | `:grace-ms` | an integer from 1 | The grace period. |
@@ -452,6 +453,30 @@ The value of a scenario is a map with exactly these keys. Every field is require
 
 An integer is at most [the largest of the product](formats.md#conventions),
 4,611,686,018,427,387,903; the sum of `:soft-deadline-ms` and `:grace-ms` too.
+
+### How a scenario is asked
+
+`:asked` has one of two values (TEST-ADR-0002, "How a scenario is asked"). Neither is implied:
+a `defscenario` without the field is [refused](#checks), located, when its test file is
+evaluated, which is when a request that names it is planned.
+
+| Value | Asked by | Its passes |
+|---|---|---|
+| `:with-workspace` | a request that names it | kept, and reused: a run whose key has a pass is a hit |
+| `:by-name` | a request that names it, and no other | never kept: [each run is made each time](../../test-cli/docs/cli.md#a-run-by-name), with no key |
+
+- **A scenario is `:by-name` when its verdict depends on what no key holds**: the network, a
+  program or a setting of the host, what the configuration hides. A pass of it that were kept
+  would be a hit where that has changed. Whoever writes the scenario states the value, with
+  the reason in the document of its rows; a review checks the choice.
+- **A request may name scenarios of both kinds**: each run follows the value of its own
+  scenario.
+- **`:asked` is no part of a run**: it is not in the
+  [declaration](#from-a-scenario-to-its-runs) and not in a key. A scenario that becomes
+  `:with-workspace` is run once when no pass of its key is in the index: none was kept while
+  it was by name, and one that was kept before, for the same key, is a hit if it is still
+  there. One that becomes `:by-name` leaves entries that nothing looks up.
+- A scenario `:by-name` is asked by nothing unless a person asks.
 
 ### Contents
 
@@ -494,7 +519,7 @@ error evaluation-invalid FILE:LINE:COLUMN: scenario NAME: TEXT
 |---|---|---|
 | 0 | The name of the definition is a name. | `this is not the name of a scenario` |
 | 1 | The value is a map. | `expected a map of fields` |
-| 2 | It has each of the nine keys. | `missing field KEY`, the first in the order of the table |
+| 2 | It has each of the ten keys. | `missing field KEY`, the first in the order of the table: `missing field :asked` for a scenario that does not say how it is asked |
 | 3 | It has no other key. | `unknown field KEY`, the first in canonical order |
 | 4 | Each field is of its kind and in its range, in the order of the table. | `field KEY: TEXT`, see below |
 | 5 | The sum of the two deadlines is an integer of the format. | `field :soft-deadline-ms: the deadline with its grace is out of range` |
@@ -511,6 +536,7 @@ an environment from 1.
 
 | Field | Case | `TEXT` after `field KEY: ` |
 |---|---|---|
+| `:asked` | not one of the two keywords | `expected :with-workspace or :by-name` |
 | `:backend`, `:namespace`, `:runner` | not a string of its form | `expected a name`, `expected a namespace name`, `expected a label` |
 | `:grace-ms`, `:runner-memory-bytes`, `:soft-deadline-ms` | not an integer, or one below 1 | `expected an integer from 1` |
 | `:grace-ms`, `:runner-memory-bytes`, `:soft-deadline-ms` | an integer above the largest | `N is above 4611686018427387903`, `N` in decimal |
@@ -663,6 +689,9 @@ M0007 (`M0007 n`) or a line of the Verification of TEST-ADR-0002 (`ADR-2`).
 - each row of the tables of checks, each located at its `defscenario`; the environment names
   `log` and `clock`; each integer at the largest, accepted, at one more, and a sum of the
   deadlines that is one more, with a fault of `:tests` reported before it (`M0007 1`);
+- a `defscenario` without `:asked` is refused, located, `missing field :asked`, and one with
+  another value by its text; two scenarios that differ by `:asked` alone give equal runs and
+  equal declarations (`M0017 3`, `ADR-2` "A `defscenario` without `:asked`");
 - a definition marked by hand is a scenario like another, and one whose name is no name is
   refused; `defscenario` with a wrong count of arguments, and with a name that `def` refuses,
   are the language's, located at the call; a test file with a docstring, with `:doc` and with
