@@ -14,56 +14,66 @@
             :projects [] :entries entries :fixtures []}
            {:path "host-config" :request :build-config}]})
 
-(defscenario pins
-  {:asked :by-name
-   :runner "test-cli:runner"
+(def process-fields
+  {:runner "test-cli:runner"
    :backend "process"
-   :soft-deadline-ms 60000
    :grace-ms 5000
    :limits {:depth 512 :memory-bytes 67108864 :processor-ms 5000}
-   :runner-memory-bytes 268435456
-   :namespace "bootstrap.pins"
-   :tests ["new-key" "generations" "several-artifacts"]
-   :environments (host-environments seed-entries)})
+   :runner-memory-bytes 268435456})
+
+(defscenario pins
+  (assoc process-fields
+         :asked :by-name
+         :soft-deadline-ms 60000
+         :namespace "bootstrap.pins"
+         :tests ["new-key" "generations" "several-artifacts"]
+         :environments (host-environments seed-entries)))
 
 (defscenario zig-fetch
-  (assoc pins
+  (assoc process-fields
+         :asked :by-name
+         :soft-deadline-ms 60000
          :namespace "bootstrap.zig-fetch"
          :tests ["inputs" "update-inputs" "fallback-and-isolation" "cache-reuse"
                  "all-urls-fail" "rejected-before-extraction" "interrupted-cache"]
          :environments (host-environments seed-entries)))
 
 (defscenario zig-real
-  (assoc pins
-         :namespace "bootstrap.zig-real"
+  (assoc process-fields
+         :asked :by-name
          :soft-deadline-ms 600000
+         :namespace "bootstrap.zig-real"
          :tests ["pinned-release"]
          :environments (host-environments seed-entries)))
 
 (defscenario rust-real
-  (assoc pins
-         :namespace "bootstrap.rust-real"
+  (assoc process-fields
+         :asked :by-name
          :soft-deadline-ms 1800000
+         :namespace "bootstrap.rust-real"
          :tests ["program-and-test"]
          :environments (host-environments seed-entries)))
 
 (defscenario ocaml-real
-  (assoc pins
-         :namespace "bootstrap.ocaml-real"
+  (assoc process-fields
+         :asked :by-name
          :soft-deadline-ms 1800000
+         :namespace "bootstrap.ocaml-real"
          :tests ["program"]
          :environments (host-environments seed-entries)))
 
 (defscenario rust-update
-  (assoc pins
-         :namespace "bootstrap.rust-update"
+  (assoc process-fields
+         :asked :by-name
          :soft-deadline-ms 1800000
+         :namespace "bootstrap.rust-update"
          :tests ["reproduce-pin"]
          :environments (host-environments seed-entries)))
 
 (defscenario chain
-  (assoc pins
-         :namespace "bootstrap.chain"
+  (assoc process-fields
+         :asked :by-name
          :soft-deadline-ms 5400000
+         :namespace "bootstrap.chain"
          :tests ["engine-zero"]
          :environments (host-environments chain-entries)))

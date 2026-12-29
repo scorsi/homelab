@@ -48,9 +48,9 @@ One environment, `host`, with a deadline of 60,000 ms for a command:
   which is `ROOT/repo`, as the scripts require.
 - No command is a line of `/bin/sh`: a command is a script under test, a verb of the box,
   or a program that a script left.
-- A scenario has a soft deadline of 60,000 ms and a grace of 5,000 ms, the limits `:depth
-  512`, `:memory-bytes 67108864` and `:processor-ms 5000`, and 268,435,456 bytes for its
-  runner: those of `pins`, which the others take unless their section says otherwise.
+- `pins` and `zig-fetch` have a soft deadline of 60,000 ms; the real-archive replays declare
+  the deadlines below. Every scenario shares a grace of 5,000 ms, the limits `:depth 512`,
+  `:memory-bytes 67108864` and `:processor-ms 5000`, and 268,435,456 bytes for its runner.
 - **A fixture is named from `bootstrap/tests/fixtures/`**: `pins/a.tar.xz`.
 
 The copies name root entries only. Each has empty `:projects` and `:fixtures` lists;
