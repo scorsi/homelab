@@ -4,7 +4,6 @@
             [test.scenario :as t]))
 
 (def ^:private operation-timeout-ms 15000)
-(def ^:private project "repo/foundation/sexp-lang/")
 
 (defn- without-frame-indent [line]
   (let [indent (count (take-while (fn [c] (contains? #{32 9} c)) (codepoints line)))
@@ -33,11 +32,8 @@
 
 (defn- check-case [host case-name status]
   (t/with-environment [e host {} operation-timeout-ms]
-    (let [fixture (str project "tests/host-parameters/" case-name "/")
-          setup ["box/box" "mkdir" "case/modules" "case/tests/modules"
-                 ";" "copy" (str project "modules/core.sexp") "case/modules/core.sexp"
-                 ";" "copy" (str project "modules/test.sexp") "case/modules/test.sexp"
-                 ";" "copy" (str project "modules/walk.sexp") "case/modules/walk.sexp"
+    (let [fixture (str "repo/foundation/sexp-lang/fixtures/host-parameters/" case-name "/")
+          setup ["box/box" "mkdir" "case/tests/modules"
                  ";" "copy" (str fixture "walk-test.sexp") "case/tests/modules/walk-test.sexp"]]
       (t/succeeded
         (t/run e (assoc t/plain-fields :arguments setup) operation-timeout-ms))

@@ -8,6 +8,8 @@ names the runner and the box, which are of `system/`.
 
 ## `host-parameters`
 
+**Copies**: projects `[]`; entries `[]`; fixtures `["host-parameters"]` for the ten test modules and their expected reports; no toolchains.
+
 What the host of the library's tests, `lang-walk`, does with a test that has parameters,
 with one that has none, and with what is no test. One environment, `host`:
 
@@ -15,18 +17,19 @@ with one that has none, and with what is no test. One environment, `host`:
 |---|---|---|
 | `walk/` | the test executable of the host, `test` | `sexp-lang:lang-walk`, a target of this project, which states `:executable :restorable` for it: it was `:internal`, and exported its two streams alone |
 | `box/` | the box | `test-testkit:box` |
-| `repo/` | the workspace of the request without the seed: its layers and the files of its root, and the toolchain declaration with the pins | `:request :workspace` and `:request :toolchains` |
+| `case/modules/` | the three library modules the host loads: `core.sexp`, `test.sexp` and `walk.sexp` | `sexp-lang:library-modules`, by artifact name |
+| `repo/foundation/sexp-lang/fixtures/host-parameters/` | the test module and expected report for each case | the named fixture, by `:request :workspace` |
 
 **The script built the target once for each case, through the engine**, with one module of
 the workspace replaced. The scenario starts the executable that the engine built for it, in
 a directory that has what its run is given: `modules/core.sexp`, `modules/test.sexp` and
-`modules/walk.sexp`, copied from `repo/foundation/sexp-lang/modules/`, and
+`modules/walk.sexp`, placed as artifacts, and
 `tests/modules/walk-test.sexp`, the module of the case. A command is an argument vector.
 
 Ten tests, one for each case of the script, with its name: `pure`, `parameters`,
 `one-parameter`, `first-arglist`, `vector-arglists`, `vector-arglists-call`,
 `false-test-marker`, `kernel-only`, `kernel-only-call` and `not-a-function`. For each, the
-module and the report are the files of `tests/host-parameters/NAME/`, `walk-test.sexp` and
+module and the report are the files of `fixtures/host-parameters/NAME/`, `walk-test.sexp` and
 `expected`, byte for byte those of the script. **The status expected is stated by the test
 itself**, in the namespace: 0 for `pure`, `vector-arglists`, `false-test-marker` and
 `kernel-only`, and 1 for the six others. Each call of the environment has 15,000 ms; the

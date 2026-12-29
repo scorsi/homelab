@@ -1,11 +1,6 @@
 (ns test
   (:require [test.core :refer [defscenario]]))
 
-; The files of the root that every scenario had, and the layers. The seed is in none: the toolchain
-; declaration and the pins have a content of their own.
-(def workspace-entries
-  [".gitignore" "AGENTS.md" "ORCHESTRATION.md" "README.md" "foundation" "system" "third-party"])
-
 (defscenario host-parameters
   {:asked :with-workspace
    :runner "test-cli:runner"
@@ -20,6 +15,8 @@
            "not-a-function"]
    :environments {"host" [{:path "walk/test" :target "sexp-lang:lang-walk" :artifact "test"}
                           {:directory "box" :target "test-testkit:box"}
-                          {:directory "repo" :request :workspace
-                           :projects [] :entries workspace-entries :fixtures []}
-                          {:directory "repo" :request :toolchains}]}})
+                           {:path "case/modules/core.sexp" :target "sexp-lang:library-modules" :artifact "core.sexp"}
+                           {:path "case/modules/test.sexp" :target "sexp-lang:library-modules" :artifact "test.sexp"}
+                           {:path "case/modules/walk.sexp" :target "sexp-lang:library-modules" :artifact "walk.sexp"}
+                           {:directory "repo" :request :workspace
+                            :projects [] :entries [] :fixtures ["host-parameters"]}]}})
