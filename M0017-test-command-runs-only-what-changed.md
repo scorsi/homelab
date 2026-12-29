@@ -7,7 +7,7 @@ adrs: [HOMELAB-ADR-0003, HOMELAB-ADR-0008, HOMELAB-ADR-0011, PACKAGE-ADR-0001, T
 created: 2026-12-29
 opened: 2026-12-29
 closed:
-reference-revision:
+reference-revision: e5bdb5a8
 ---
 
 # M0017 — The test command, run on the workspace, runs again only what changed
@@ -290,6 +290,14 @@ Install `hlab-test`. Run it in the workspace; run it again; edit one fixture and
   The one rerun, `build-systemtest:consumers`, alone copies `test-cli` and `test-engine`, where
   `dad48ab6` changed three documents. There were no additional manual builds or suites for the
   judgement of this revision, which changes one test file and two documents.
+- **Sixth advance of `main`** (`d1d69008` to `e5bdb5a8`): `claude-sonnet-5-6` documented
+  which builds supply the executables for the nine suites, what reruns after a comment or a
+  change to the store, and how a revision is judged (`73f1ee70`), then updated the root
+  `README.md` (`e5bdb5a8`). Only the author read the changes; the author checked 174 links
+  and ran none of the documented commands. The orchestrator judged a clean checkout of
+  `e5bdb5a8` on `shosai` with the installed `hlab-test run --config FILE`: status 0 in 5 s,
+  `planned 194`, 193 `hit` and one `pass`, `build-systemtest:consumers`, whose copy holds
+  `test-cli`. No builds or suites were run by hand for this documents-only advance.
 
 - **The criteria replayed on kept indexes**: three independent sessions of `gpt-6.2-sol`, none
   of which wrote the code, ran the installed `hlab-test` from `installed/2` on `94051ef1` on
@@ -319,10 +327,31 @@ Install `hlab-test`. Run it in the workspace; run it again; edit one fixture and
 
   The declared inputs are in `94051ef1:system/build-systemtest/test.sexp`,
   `94051ef1:system/package-systemtest/test.sexp` and `94051ef1:foundation/content-addressed-store/test.sexp`.
-  The planted defects and all edits were discarded; none is kept as a test. Criterion 11 still
-  needs a run from nothing on the reference revision: new store, action index and pass index.
+  The planted defects and all edits were discarded; none is kept as a test. For criterion 11's
+  first sentence, see **The run from nothing on `e5bdb5a8`** below.
   For criterion 14, all seven seed scenarios still named the layers at `94051ef1:bootstrap/test.sexp:4-62`;
   the fifth advance narrowed six (`b5db9240`), leaving `bootstrap:chain` as listed under Divergences.
+- **The run from nothing on `e5bdb5a8`** (criterion 11's first sentence and criterion 9 on this
+  revision): a `gpt-6.2-sol` session that wrote none of the code used a clean checkout on
+  `shosai` (NixOS, Linux 6.18.66, x86-64), a new store made with `hlab-build store-create`, a
+  new action index, new scratch and a new pass index. Leave the action index path nonexistent
+  so the build engine can initialize it; an existing empty directory was refused before any
+  action ran (`e5bdb5a8:system/build-engine/src/index.ml:38-57`).
+
+  `hlab-package candidate` for `test-cli:hlab-test` exited 0 in 19.6 s: 190 actions executed,
+  with 60 hits on keys already executed within the candidate build and none from earlier state.
+  `hlab-package install` installed `hlab-build`, `hlab-package` and `hlab-test` from that
+  candidate into the new root `installed/3`. The installed `hlab-test run --config FILE` without
+  a label exited 0 in 18 min 13 s: `planned 194`, 194 `pass`, 0 `hit`; 81 build actions executed
+  and 785 hit before the runs, using the index initialized by the candidate. The immediate
+  repeat exited 0 in 4.4 s with 194 `hit` on the same keys and no build actions executed.
+
+  The five product builds with native tests and the nine harness suites were run by the fourth
+  advance's verifier on `94051ef1`, not on `e5bdb5a8`. The only differences between them are
+  `bootstrap/test.sexp` and eight documents: the root `README.md`, `bootstrap/README.md`,
+  `bootstrap/tests/README.md`, `system/test-cli/README.md`, `system/test-cli/docs/cli.md`,
+  `system/test-cli/docs/verification.md`, `system/test-engine/docs/planning.md` and
+  `system/test-engine/docs/runs.md`. No product source or native test changed.
 
 The separate review determines which acceptance criteria are met; this entry records the evidence.
 
@@ -330,6 +359,19 @@ The separate review determines which acceptance criteria are met; this entry rec
 
 - **Opened by the owner on 2026-12-29**: « J'ai opened M0017 btw ». The entry and index record
   the opening (`59b0137c:M0017-test-command-runs-only-what-changed.md:1-9`; `59b0137c:README.md:27`).
+- **The reference revision**, 2026-12-29: « Oui ok tu peux noter le dernier commit ». On that
+  word the orchestrator writes `e5bdb5a8` in the front matter; the status and closing date
+  remain the owner's.
+- **The register is not changed now**, 2026-12-29:
+  « je dirais que ce n'est pas nécessaire on va aussitôt la retirer après M0018 et M0019. »
+  The orchestrator had proposed removing the temporary script row, adding a row for the
+  interval of manual suites and native tests, and adding to TEST-ADR-0001 that a configuration
+  hides its own files. The register still says the script judges a landing (`db78b097:README.md:73`),
+  although no such script exists from `dad48ab6`.
+- **The orchestrator's two decisions confirmed**, 2026-12-29: « 4. ok. » confirms no further
+  work-directory hardening in M0017 and the consumer that `artifacts` asks as. The orchestrator
+  is to launch the separate review on the owner's word, also on 2026-12-29:
+  « lance-là toi-même, c'est pour valider que la milestone rempli bien les objectifs. »
 - **Host directories**, 2026-12-29: « `~/.local/state/hlab/`: c'est bien ». The first engine is
   installed there (Evidence); reinstalling there when a landing changes a command is the orchestrator's reading.
 - **No implied whole workspace**, 2026-12-29: « « Tout le workspace » peut-il rester une forme implicite: non, explicite. »
