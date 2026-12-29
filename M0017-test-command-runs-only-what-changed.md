@@ -633,3 +633,142 @@ What the owner decided or deferred in M0007 that a later milestone must know.
 M0018; and every later milestone, whose criteria name `hlab-test` and scenarios.
 
 ## Review
+
+Reviewed on 2026-12-29 by `claude-opus-5-6`, in a session started for this review. It took no part
+in the work and wrote nothing of this entry but this section. The same model wrote part of the
+code: 11 of the 39 commits of `9cf947da..e5bdb5a8` name it, the switch to `hlab-test` among them.
+The evidence, most tests, and Evidence and Divergences are of `gpt-6.2-sol`; the specification and
+the briefs, of `claude-fable-5-2`. It judged `main` `e5bdb5a8`. This section reports; it closes nothing.
+
+**Verdicts on the fourteen criteria**: 9 shown, 4 shown otherwise than the criterion says, 1 not
+shown, 0 that cannot be judged. "Otherwise" means that the words of the criterion no longer match
+what exists. Unless a row says more, the evidence is in this entry with its command, result,
+platform and revision. "Again" marks what the reviewer also saw at `e5bdb5a8`.
+
+| # | Verdict | By what, and what differs |
+|---|---|---|
+| 1 | shown | 194 passes, then 194 hits, at `94051ef1` and at `e5bdb5a8`. That no test program starts was traced at `94051ef1` only. Again: 194 hits, no action executed, 4.4 s. |
+| 2 | shown | Three missing lines, one option, one directory, each traced. Each of the nine lines in turn is held by the harness only (`acceptance`, case `config`). Again: another line, another option, another directory, status 2. |
+| 3 | shown | Located refusal, on a request without a label. Again, on another test file. |
+| 4 | otherwise | Edits 4a to 4c are as written. 4d is not: 27 runs, 26 of them through copies of the store project. The owner's word on `handoff` (« Ça doit se rejouer que quand le build system change ») changed the criterion for `handoff`. For the eight scenarios of the store and of the language, the exception is the orchestrator's reading: no word of the owner is quoted. Again: the same four counts. |
+| 5 | otherwise | 5a is as written: 149 runs. In 5b `installed-evaluates` holds an artifact built from the edited source and is a hit, since the bytes are the same: TEST-ADR-0001 says so, not the criterion. |
+| 6 | shown | 117 runs, those that are given the file; it costs 24 minutes. |
+| 7 | shown | With a second configuration that hides the toolchains. Again: twice by name; status 1 with the ordinary one. |
+| 8 | shown | `hidden-runs` twice, index unchanged. Again: `bootstrap:pins` twice, index unchanged. "Every" rests on the code, where a run by name has no key (`e5bdb5a8:system/test-engine/src/test_request.ml:194-212`), and on a native test: the five scenarios that need the network were not run in this milestone. |
+| 9 | shown | At both revisions. Again: the three installed programs are, byte for byte, those that the reviewer's builds of `e5bdb5a8` give. |
+| 10 | shown | The reviewer searched `main`: the script, the lists, `gate-order` and `checks labels` are gone, and no document has a script judge a revision. |
+| 11 | shown | Three defects at `94051ef1`, each status 1 at the named row. The run from nothing is on `e5bdb5a8`; its action index had been filled by the candidate just before, as the entry says. |
+| 12 | otherwise | Shown on a source from which no placed artifact is built, as Divergences explains; a source that changes an artifact runs more. The second sentence holds for a document of the root, not for one of a project: finding 2. Again: 1, 0 and 36 runs. |
+| 13 | **not shown** | The first sentence is shown, for the workspace. The second is a universal that the evidence does not show, and that is false of a scenario that one can write: finding 1. |
+| 14 | otherwise | The list has one scenario, `bootstrap:chain`, by name. `handoff` left it by the owner's word (« c'est tout bonnement inutile »), and he accepted what it stops checking. |
+
+**Invariants**
+
+| Invariant | Verdict |
+|---|---|
+| A kept pass is trusted on its key alone | Shown for the artifacts, the copies, the closure and the build configuration. Not for the rest of the host: finding 1. |
+| A required choice is never implied | Shown: criteria 2 and 3, and a copy that names nothing is refused (native test `plan`). |
+| The seed is outside the test path | Shown, and more than criterion 10 says: no scenario asked with the workspace names `bootstrap`, and an edit of `bootstrap/tools/build.sh` leaves 194 hits. They get the pins alone. |
+| Only a pass is recorded | Shown by the native test `request`, which asks twice for a run that fails and sees it run twice. The replays of criterion 11 do not show it by themselves. |
+
+**Definition of Done** (HOMELAB-ADR-0008)
+
+| Item | State |
+|---|---|
+| 1 specification, 2 invariants | present |
+| 3 implementation and divergences | present, but for findings 3, 5 and 6 |
+| 4 tests | **Held by native tests that stay**: `:asked`, runs by name, the request without a label, the bytes of the configuration in the key, what a copy names and its refusals, the link turned under the lock. **Held only by the harness, which is run by hand and leaves in M0018**: the text of each line of the configuration, the six rules of the paths, the command line. **Held by nothing that stays**: that an edit runs again those runs and no other on the repository itself (criteria 4, 5, 12), so a copy that grows too wide fails nothing. Recovery: no new persistent state; the matrices of the index of passes and of a killed run are in the harness. |
+| 5 formats | The key, version 2: documented, with vectors by another model. The configuration, version 2: documented, without vectors. |
+| 6 what builds and what tests | Named; their configurations are in `e5bdb5a8:system/test-cli/docs/host.md`, to which the entry gives no link at a landed revision. |
+| 7 demonstration | Three sentences, without the commands or the expected result. It can be replayed with `host.md`, and the reviewer did. |
+| 8 evidence, 9 reference revision | present. For `e5bdb5a8` this entry has no product build and no suite; the reviewer ran them (below). |
+| 10 known limitations | present, but for findings 1 and 2 |
+
+**The owner's rules**
+
+- **No gate, no launcher**: none is left and none is new. The commands of `host.md` are typed by a
+  person. The milestone adds four files that are no move: one document, one package file, one module
+  and its interface.
+- **The test system alone tests**: four things still test outside it. Three are stated here with
+  their end: the native tests, the nine suites, the ownership program. The fourth is shell:
+  `third-party/tests/fetch-check.sh`, sent to M0010, and `bootstrap/tests/zig-check.sh` and
+  `zig-interrupt.sh`, which "Carried from M0007" says nothing starts; M0011 takes them, which this
+  entry does not say.
+- **Few tests**: no new suite, scenario or fixture. Outside documents and moved files, the test side
+  gains 1,248 lines and loses 1,891; the native tests of `test-engine` gain 526 and lose 272, the
+  harness gains 576 and loses 742. The sources of the test product gain 1,141 and lose 520. What
+  was added holds the new contracts, with the gaps of item 4.
+
+**What the reviewer ran** at `e5bdb5a8`, in a clean checkout on `shosai` (NixOS, Linux 6.18.66,
+x86-64), with the commands installed from that revision, a copy of the host's index of passes and a
+work directory of its own; the store, the action index and the scratch were the host's:
+
+- `hlab-test run --config FILE`: status 0, `planned 194`, 194 `hit`.
+- The Demonstration, on the fixture `nested`: predicted 1 run and 193 hits; seen so, status 0, 5.7 s.
+  Reverted: 194 hits on the first keys.
+- `hlab-build build --product P` for the five products: status 0, every action a hit, so the native
+  results kept from before are those of this revision. The first try of `sexp-lang` ended with
+  `inputs-changed`: the reviewer was editing the checkout, the limitation stated above.
+- The nine suites of `test-testkit:checks`: status 0 each, 770 cases passed and none failed
+  (`acceptance` 19, in 403 s; `supervision` 260; `isolation` 264; `passes` 157; the five others 70).
+- **Which runs an edit makes again, without making them**: the same request with the capability
+  stated `absent`, where a kept pass is a `hit` and any other run is `unavailable`. 30 edits, each
+  reverted. The seven edits of criteria 4 and 12 gave the counts of the table above.
+
+**Findings**, the most important first
+
+1. **A pass can rest on a file that no key holds, and this entry does not say so.** An environment
+   sees the host read-only, but for the paths of the request and the `hidden-path` lines. The
+   reviewer made `fresh-environments` read a file outside the workspace: it passed; the file was
+   changed, and the pass was a hit; on a new index the same key failed. The same scenario read the
+   `README.md` of another checkout of the repository and passed. The workspace under test itself
+   is hidden, as it must be. The reviewer searched the paths written in the scenarios and found none
+   that does this today, beyond the base system and the toolchains, which the documents declare
+   trusted. TEST-ADR-0002 says that paths are hidden and not absent, so the code follows the record;
+   the second sentence of criterion 13 and the first invariant promise more. To do: a known
+   limitation, and the owner's word on that sentence. A `hidden-path` on the home of the user would
+   close the most likely case; it must leave the toolchains and the `PATH` of actions in sight,
+   which lie there today.
+2. **"Only what changed" is true by project, and the most copied projects are the build system's.**
+   One line added to a README runs again, of 194 runs: `build-engine` 148, `sexp-lang` 143,
+   `build-rules-ocaml` 117, `build-rules-c` and `build-rules-rust` 108 each, `package-manager` 36,
+   `content-addressed-store` 26, `build-testkit` 21, `build-cli` 17, two or fewer for each other
+   project. Runs of 148 and 149 took 16 to 24 minutes in the replays above. The limitation is
+   stated in general; its size is not, and `handoff` runs again on a document of the store or of
+   the language, short of « que quand le build system change ».
+3. **The second review of the switch asked for corrections: two findings that it called blocking
+   and two major.** Divergences lists the four cases and the decision not to correct them, which the
+   owner confirmed (« 4. ok. »), but not the severities. The first can empty a directory that was
+   moved out of the work directory. All need another process to change the work directory during a
+   request, and `cli.md` states that condition.
+4. **Eight citations rest on commits that are on no published branch**: `9c5a2a95` (four),
+   `781c4a06` (three) and `9e5cefb4` (one) are on a local design branch, and `c63d1343`, named as
+   the tree of a test run, is on no branch. The list of what `handoff` stops checking is among them.
+   Once the working branches are removed they lead nowhere. These passages are on `main`, one
+   of them reworded, and can be cited there.
+5. **The tests of the switch were written by the author of its code.** `7a212c4f` holds the request
+   and its native tests, `d033880a` the harness, both of `claude-opus-5-6`. `ORCHESTRATION.md:41`
+   gives tests to another family. The entry names the author of the harness and does not say that
+   this departs from the rule. What makes up for it: a static review and a run of everything by
+   another family.
+6. **Scenarios that start the real Rust compiler behind the stand-in toolchain hold no pin in their
+   key**, `crate-chain` and `producer` for two: an edit of `toolchains.sexp` runs 29 runs again and
+   none of theirs. TEST-ADR-0002 says that a run that builds takes the declaration and the pins.
+   `cases.md` explains the choice; Divergences does not record it. The risk is small: the build
+   configuration, which is in their key, names the root, and a new fetch makes a new root.
+7. **The costs are not all here.** The entry sends to narrowing reports that the repository does not
+   hold, and cites a section of a verification report in the same way. What each scenario alone
+   checks, which Divergences says the owner will be given, is not here.
+8. Smaller: the root `README.md` still says of `test-cli` "so far its specification", and of
+   `test-engine` that planning and the request "are specified only"; the host's configuration still
+   names the root installed before the last one, whose programs have the same bytes; the limitation on
+   `host-units` says to rerun "the request", but it is a build that runs that test; the register still
+   has the script judge a landing, by the owner's word.
+
+**The orchestrator's own decisions.** Not hardening the work directory, and the consumer of
+`artifacts`: recorded, and confirmed by the owner. Judging the fifth and sixth advances by one request:
+recorded with what was not run; the reviewer's builds and suites at `e5bdb5a8` now cover it.
+
+**Not judged**: the scenarios that need the network, so also the four narrowed copies that were never
+run and whether the seed still works; the replays that take minutes, read from their logs and not
+made again (criteria 5, 6 and 11); the run from nothing, read from its log.
