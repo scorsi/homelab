@@ -24,7 +24,8 @@ the `adr` branch.
 | [M0005](./M0005-native-build-integration-and-migration.md) | Native build integration and migration to the common language | BUILD, SEXP-LANG | closed |
 | [M0006](./M0006-first-package-installed-from-the-store.md) | The package manager installs hlab-build from the store | BUILD, CONTENT-ADDRESSED-STORE, PACKAGE | closed |
 | [M0007](./M0007-scenario-tests-in-the-common-language.md) | Scenario tests in the common language | BUILD, TEST | opened |
-| [M0017](./M0017-landing-judged-by-the-test-system.md) | A landing judged by the test system, with the bootstrap out of the test path | TEST, BUILD | proposed |
+| [M0017](./M0017-test-command-runs-only-what-changed.md) | The test command, run on the workspace, runs again only what changed | TEST, BUILD, PACKAGE | proposed |
+| [M0018](./M0018-native-tests-run-by-the-test-command.md) | The test command runs the native tests; the build engine runs none | TEST, BUILD | proposed |
 | [M0008](./M0008-build-rules-in-the-common-language.md) | Build rules written in the common language, starting with Zig | BUILD | proposed |
 | [M0009](./M0009-shell-free-distributions-and-rootfs-tests.md) | Shell-free relocatable distributions and isolated rootfs tests | BUILD, PACKAGE, TEST | proposed |
 | [M0010](./M0010-third-party-recipes.md) | Third-party recipes under packages/ | BUILD, PACKAGE | proposed |

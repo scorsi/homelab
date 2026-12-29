@@ -77,9 +77,9 @@ Out: bootloaders and UEFI; networks between machines; snapshots; the own VMM.
 | No secret in images, stores or logs | HOMELAB-ADR-0007 | Scan of outputs and reports |
 | Fresh state at each boot | TEST ADR | Criterion 2 |
 
-## Bootstrap
+## Build and test
 
-The seed is unchanged; all components are targets that the build engine builds.
+The installed build engine builds; `hlab-test` tests. The seed is unchanged; all components are targets that the build engine builds.
 
 ## Demonstration
 

@@ -55,9 +55,9 @@ Out: UEFI, PCI hot-plug, snapshots, several processors until measured, untrusted
 |---|---|---|
 | One scenario, several backends, explicit limits | TEST ADR | Criteria 2 and 3 |
 
-## Bootstrap
+## Build and test
 
-The seed is unchanged; third-party crates, if any, come through the recipes of M0010.
+The installed build engine builds; `hlab-test` tests. The seed is unchanged; third-party crates, if any, come through the recipes of M0010.
 
 ## Demonstration
 

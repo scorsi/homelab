@@ -27,11 +27,11 @@ Numbered and checkable. They come on top of the Definition of Done (HOMELAB-ADR-
 | Invariant | Source | Check |
 |---|---|---|
 
-## Bootstrap
+## Build and test
 
-What the milestone changes of the seed, or "The seed is unchanged" (HOMELAB-ADR-0006). A
-milestone's artifacts are built by the build system and tested by the test system: neither goes
-through the seed (HOMELAB-ADR-0011).
+Which build engine and which configuration build the milestone's artifacts, and that
+`hlab-test`, run on the workspace, tests them (HOMELAB-ADR-0008, HOMELAB-ADR-0011). A change of
+the seed, where the milestone makes one; "The seed is unchanged" otherwise.
 
 ## Demonstration
 

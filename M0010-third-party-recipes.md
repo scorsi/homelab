@@ -62,7 +62,7 @@ kernel.
 
 ## Prerequisites
 
-- M0017 closed. This entry depends neither on M0008 nor on M0009.
+- M0018 closed. This entry depends neither on M0008 nor on M0009.
 - HOMELAB-ADR-0011 accepted.
 - At opening: the recipe format, the pins, the fetch and external roots recorded in the PACKAGE
   and BUILD ADRs, and HOMELAB-ADR-0009 amended to name the package system as what fetches.
@@ -84,8 +84,8 @@ kernel.
    and the kernel options M0012 relies on.
 7. `third-party/` does not exist. No shell file fetches or tests a fetch of third-party
    sources; what `third-party/tests/fetch-check.sh` checked is shown by scenarios.
-8. Each check above is a scenario in the common language, in the gate's list, or on demand
-   with its reason when it needs the network. A landing of the reference revision passes.
+8. Each check above is a scenario in the common language, of a run on the workspace, or by
+   name only when it needs the network. `hlab-test run` passes on the reference revision.
 
 ## Invariants
 
@@ -96,16 +96,16 @@ kernel.
 | Nothing above `system/` is needed to build it | HOMELAB-ADR-0004 | Criterion 1 |
 | Recipes are not projects | HOMELAB-ADR-0004 | Criterion 2 |
 
-## Bootstrap
+## Build and test
 
-The seed is unchanged: it builds the store and the engine without the package system and
-without evaluating a recipe. If the owner adopts the upstream BLAKE3 crate, the seed needs
-those sources too: how a seed has an input that the package system pins is the question that
-M0011 settles for the toolchains, and it is settled here first.
+The installed build engine builds; `hlab-test` tests. The seed is unchanged: it builds the
+store and the engine without the package system and without evaluating a recipe. If the owner
+adopts the upstream BLAKE3 crate, the seed needs those sources too: it fetches them by
+itself, reading their pins as plain data, as M0011 has it do for the toolchains.
 
 ## Demonstration
 
-The fetch command of the package system on the recipes, a build that uses them, and a landing.
+The fetch command of the package system on the recipes, a build that uses them, and `hlab-test run`.
 
 ## Evidence
 

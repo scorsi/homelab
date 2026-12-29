@@ -49,9 +49,9 @@ closure transfer (M0014). Out: orchestration, CI pipelines, vault integration.
 |---|---|---|
 | Declarations reference secrets, never contain them | HOMELAB-ADR-0007 | Criterion 4 |
 
-## Bootstrap
+## Build and test
 
-The seed is unchanged.
+The installed build engine builds; `hlab-test` tests. The seed is unchanged.
 
 ## Demonstration
 

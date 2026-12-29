@@ -54,9 +54,9 @@ Out: hot activation, remote delivery, the store daemon's policies.
 | A crash may lose work, never boot a partial generation | GENERATION ADR | Criterion 1 |
 | Neither rollback restores data | Backlog decision | Criteria 2 and 4 |
 
-## Bootstrap
+## Build and test
 
-The seed is unchanged.
+The installed build engine builds; `hlab-test` tests. The seed is unchanged.
 
 ## Demonstration
 

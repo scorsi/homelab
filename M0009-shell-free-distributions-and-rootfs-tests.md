@@ -35,17 +35,17 @@ In:
   requirement disappears from the artifact.
 - A rootfs environment in the scenario runner: user and mount namespaces, `pivot_root` into the
   installed root, a fresh `/proc` and a minimal `/dev`.
-- Proposed here, since the owner said "later" on 2026-12-27 without naming a milestone: the
+- Proposed here: the
   rootfs environment gives a command a second owner where the host has subordinate ids, and
   the store's ownership check becomes a test of `content-addressed-store:special-files`.
-  The native program `content-addressed-store-testkit:ownership` and its step of the landing
-  command then leave.
+  The native program `content-addressed-store-testkit:ownership` then leaves. The owner,
+  2026-12-29, on its place here: « ouais osef ».
 
 Out: init, kernel and virtual machines.
 
 ## Prerequisites
 
-- M0017 and M0008 closed.
+- M0018 and M0008 closed.
 
 ## Acceptance criteria
 
@@ -59,8 +59,8 @@ Out: init, kernel and virtual machines.
    static launcher; `build-systemtest:distribution` shows that its ELF still has no `PT_INTERP`.
 6. If the owner keeps it here: the ownership check of the store passes as a scenario in the
    rootfs environment, on the rows of the native program, which is removed.
-7. Each check above is a scenario in the gate's list, and a landing of the reference revision
-   passes.
+7. Each check above is a scenario of a run on the workspace, and `hlab-test run` passes on the
+   reference revision.
 
 ## Invariants
 
@@ -69,10 +69,11 @@ Out: init, kernel and virtual machines.
 | One source per runtime requirement | PACKAGE ADR | Criterion 2 |
 | A rootfs run sees only the closure | TEST ADR | Criterion 3 |
 
-## Bootstrap
+## Build and test
 
-The seed is unchanged: it keeps writing a shell launcher for the engine that it gives. Every
-engine that an engine builds uses the static one, and no landing sees the seed's.
+The installed build engine builds; `hlab-test` tests. The seed is unchanged: it keeps writing a
+shell launcher for the engine that it gives, and every engine that an engine builds uses the
+static one.
 
 ## Demonstration
 

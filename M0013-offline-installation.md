@@ -66,9 +66,9 @@ Out: physical machines, encryption, Secure Boot, network installation.
 | Secrets never in images or logs | HOMELAB-ADR-0007 | Criterion 5 |
 | Persistent data is separate from generations | GENERATION ADR | Layout check |
 
-## Bootstrap
+## Build and test
 
-The seed is unchanged. The medium is built on a connected machine; the target needs no network.
+The installed build engine builds; `hlab-test` tests. The seed is unchanged. The medium is built on a connected machine; the target needs no network.
 
 ## Demonstration
 
