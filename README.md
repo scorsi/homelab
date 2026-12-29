@@ -35,4 +35,3 @@ the `adr` branch.
 | [M0014](./M0014-generations-update-and-rollback.md) | Generations survive an interrupted update and roll back offline | GENERATION, CONTENT-ADDRESSED-STORE, IMAGE, MACHINE | proposed |
 | [M0015](./M0015-first-service-without-orchestrator.md) | A first service packaged, tested and deployed without the orchestrator | PACKAGE, TEST, GENERATION | proposed |
 | [M0016](./M0016-own-vmm-boots-the-test-image.md) | The own virtual machine monitor boots the test image | MACHINE, TEST | proposed |
-| [M0019](./M0019-scenarios-copy-what-they-read.md) | Merged into M0017 on 2026-12-29 by the owner's decision; nothing is to be done under it | TEST, BUILD | proposed |

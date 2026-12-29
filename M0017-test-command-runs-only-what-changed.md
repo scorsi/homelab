@@ -218,7 +218,7 @@ What the owner decided or deferred in M0007 that a later milestone must know.
 | The scenarios of the bootstrap | « Oui à la demande seulement », 2026-12-29 | here: `:by-name`; they leave in M0011 but the seed's |
 | What stays native | the language's native targets and their `.cases` corpora, 2026-12-27 and 2026-12-29; the unit tests of code in its own language | HOMELAB-ADR-0011 |
 | The harness that judges the test product from outside | « Pour la disparition du harnais, dans M0018 », 2026-12-29 | M0018: its cases become scenarios |
-| The scenarios that copy the whole workspace | « je dirais de mettre M0019 dans M0017 plutôt sinon on va encore tout ralentir », 2026-12-29 | here: criteria 12 to 14 |
+| The scenarios that copy the whole workspace | « je dirais de mettre M0019 dans M0017 plutôt sinon on va encore tout ralentir », 2026-12-29 | here: criteria 12 to 14 (M0019 was a proposed entry for this work, merged here and removed by the owner before it was opened; its number is not reused) |
 
 ## Unblocks
 
