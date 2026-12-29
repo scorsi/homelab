@@ -1,11 +1,11 @@
 ---
 id: HOMELAB-ADR-0011
 title: One system builds, one tests, one provides; the bootstrap is a seed
-status: proposed
+status: accepted
 importance: structural
 owner: HOMELAB
 created: 2026-12-29
-accepted:
+accepted: 2026-12-29
 supersedes: []
 superseded-by:
 related: [HOMELAB-ADR-0005, HOMELAB-ADR-0006, HOMELAB-ADR-0008, HOMELAB-ADR-0009, BUILD-ADR-0003, PACKAGE-ADR-0001, TEST-ADR-0001]
