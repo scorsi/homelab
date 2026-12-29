@@ -1,13 +1,13 @@
 ---
 id: M0007
 title: Scenario tests in the common language
-status: opened
-products: [BUILD, TEST]
-adrs: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0006, HOMELAB-ADR-0007, HOMELAB-ADR-0008, HOMELAB-ADR-0005, HOMELAB-ADR-0010, SEXP-LANG-ADR-0001, SEXP-LANG-ADR-0002, BUILD-ADR-0002, BUILD-ADR-0003, BUILD-ADR-0001]
+status: closed
+products: [BUILD, TEST, SEXP-LANG, CONTENT-ADDRESSED-STORE, PACKAGE]
+adrs: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0006, HOMELAB-ADR-0007, HOMELAB-ADR-0008, HOMELAB-ADR-0005, HOMELAB-ADR-0010, SEXP-LANG-ADR-0001, SEXP-LANG-ADR-0002, BUILD-ADR-0002, BUILD-ADR-0003, BUILD-ADR-0001, TEST-ADR-0001, TEST-ADR-0002]
 created: 2026-12-19
 opened: 2026-12-24
-closed:
-reference-revision:
+closed: 2026-12-29
+reference-revision: 29e5155f3b8635fb6fb5bd40a6fea5b30b5ee9f6
 ---
 
 # M0007 — Scenario tests in the common language
@@ -1435,7 +1435,8 @@ The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST
   - Goal, "one shell integration case moves to a scenario", and scope, "Migration of the
     acceptance case `distribution`": read as every such test; `distribution` is the first.
   - Criterion 7, "a shell harness independent of the runner": the harness stays independent of
-    the runner and stops being shell.
+    the runner and stops being shell. The owner's broader answer was « Dans M0007, tout ».
+    His specific words about the harness were not kept verbatim.
   - Criterion 12, "the handoff replay passes": read as the gate that replaces it passes, once
     the replay itself has migrated; until then the replay is the gate.
   - The Perl programs that are second implementations of formats may be fewer.
@@ -1652,6 +1653,43 @@ The frozen text above is unchanged. The owner accepted `TEST-ADR-0001` and `TEST
   discovered by the step that needs them, rather than in a preflight
   (`29e5155f:system/test-cli/docs/gate.md:139-141`).
 
+- **Seed and division of responsibilities, owner's decision, 2026-12-29**:
+  « On s'en fiche qu'on ne puisse pas tester au bootstrap, tout ce qui est sur la branch main est testé, si un jour on utilise le bootstrap (peu de chance) on ne va pas jouer tout les tests, on va juste bootstrap le build system qui lui ensuite va gérer le reste du repo, y'a pas à lancer des tests ou quoi dans le bootstrap en fait... »
+  « le test system est le seul à devoir tester quoi que ce soit en tout logique, le build system est le seul à devoir construire quoi que ce soit (amorçage initial pour lui build lui en plus) et le package system est le seul à gérer les pins et les packages dont les toolchains ».
+- **Language corpus, owner's decision, 2026-12-29**: keep `.cases`:
+  « Évidemment le cas des .cases par exemple est à garder ofc puisqu'ils testent le langage lui-même ».
+- **Validation after the temporary gate, owner's decision, 2026-12-29**:
+  « Oui on clos M0007 maintenant. Par contre à terme, plus aucune gate. C'est hlab-test qui dira si c'est ok ou non + une review par un agent pour validation que la milestone est complète. »
+  The owner closed M0007 on what it delivered; `bootstrap/gate.sh` is temporary
+  (`adr` register, `7ec0e4f8:README.md:73`), and the rework belongs to the proposed
+  [M0017](./M0017-test-command-runs-only-what-changed.md) and
+  [M0018](./M0018-native-tests-run-by-the-test-command.md), with M0017 naming
+  `seed-evaluated`, `seed-planned`, the three label lists and `bootstrap:gate-order`
+  for removal.
+- **Answers to the separate review, owner's decision, 2026-12-29**:
+  « sur tes 8 point, je suis d'accord avec tes reco. les ADRs c'est ok aussi. j'ai closed M0007 ».
+  The review is preserved below (`90577734`); the owner agreed to these readings
+  and follow-ups:
+  1. **Criterion 12**: use the run of `bootstrap/gate.sh` with `handoff` at
+     `29e5155f` in place of the replay, which last passed at `599ffe02` and was
+     removed by `30f3076b`. The owner also accepted the changes to native test sources,
+     including those of the language, build engine and package manager.
+  2. **Criterion 8**: accept refusal of a build file that requires a scenario
+     namespace as stricter than evaluation without effect.
+  3. **Criterion 7**: confirm the December 25 decision: the independent harness
+     is compiled OCaml (`test-testkit:checks`), standing in for the shell harness.
+  4. **Scope not delivered**: M0007 does not share the test-run contract with
+     native tests. They stay outside that contract and are run by the build
+     engine until the proposed M0018 moves their execution to the test command.
+  5. Record the owner's December 29 decisions under Divergences, as above.
+  6. Carry the open choices to M0017: whether the ownership program should
+     fail as it does now or skip on a host without subordinate IDs, and
+     whether to align or leave the two TEST-ADR-0001 leftovers (“once for
+     each project whose tests are asked” and the `related` line).
+  7. Add SEXP-LANG, CONTENT-ADDRESSED-STORE and PACKAGE to `products` and
+     TEST-ADR-0001 and TEST-ADR-0002 to `adrs`.
+  8. Use `29e5155f` as the reference revision.
+
 ## Known limitations
 
 ### At the twelfth landing
@@ -1754,10 +1792,10 @@ open; since the twelfth, their disposition is recorded in
   build action. A test environment with a second owner is deferred
   (`29e5155f:foundation/content-addressed-store/docs/scenarios.md#the-one-native-case-ownership`).
 - **Ownership without subordinate IDs.** The program fails as written.
-  Whether to fail or skip on such a host still awaits the owner
+  Whether to fail or skip on such a host remains open for M0017
   (`29e5155f:system/test-cli/docs/gate.md:189-194`; Divergences above).
 - **TEST-ADR-0001.** Aligning or leaving the “once for each project whose
-  tests are asked” wording and the `related` line still awaits the owner
+  tests are asked” wording and the `related` line remains open for M0017
   (`0e39532a:TEST-ADR-0001-test-runs-classes-and-reuse.md`; Divergences above).
 
 ### Earlier verification limits and follow-ups

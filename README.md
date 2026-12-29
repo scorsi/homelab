@@ -23,7 +23,7 @@ the `adr` branch.
 | [M0004](./M0004-common-language-and-standard-library.md) | The common language and its standard library | SEXP-LANG | closed |
 | [M0005](./M0005-native-build-integration-and-migration.md) | Native build integration and migration to the common language | BUILD, SEXP-LANG | closed |
 | [M0006](./M0006-first-package-installed-from-the-store.md) | The package manager installs hlab-build from the store | BUILD, CONTENT-ADDRESSED-STORE, PACKAGE | closed |
-| [M0007](./M0007-scenario-tests-in-the-common-language.md) | Scenario tests in the common language | BUILD, TEST | opened |
+| [M0007](./M0007-scenario-tests-in-the-common-language.md) | Scenario tests in the common language | BUILD, TEST, SEXP-LANG, CONTENT-ADDRESSED-STORE, PACKAGE | closed |
 | [M0017](./M0017-test-command-runs-only-what-changed.md) | The test command, run on the workspace, runs again only what changed | TEST, BUILD, PACKAGE | proposed |
 | [M0018](./M0018-native-tests-run-by-the-test-command.md) | The test command runs the native tests; the build engine runs none | TEST, BUILD | proposed |
 | [M0008](./M0008-build-rules-in-the-common-language.md) | Build rules written in the common language, starting with Zig | BUILD | proposed |
