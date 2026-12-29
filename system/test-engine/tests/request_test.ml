@@ -2,6 +2,7 @@ open Test_support
 module Tools = Test_support.Request_tools
 module Plan = Test_plan
 module Request = Test_request
+module C = Test_configuration
 
 let mkdir path = Unix.mkdir path 0o700
 let sorted = List.sort String.compare
@@ -30,10 +31,9 @@ let runner_log f = f.directory / "runner-calls"
 let request_in directory : Plan.request =
   { configuration = directory / "test config"; workspace = directory / "workspace";
     hlab_build = directory / "tools/hlab-build"; hlab_package = directory / "tools/hlab-package";
-    revision = String.make 40 'a';
     build_config = directory / "build config"; package_config = directory / "package config";
     store = directory / "store"; index = directory / "engine index";
-    scratch = directory / "engine scratch"; trace = directory / "engine trace";
+    scratch = directory / "engine scratch";
     work = directory / "work" }
 
 let fixture_in directory =
@@ -65,6 +65,7 @@ let setup directory =
   Unix.symlink executable f.request.hlab_package;
   write (control / "calls") "";
   write (runner_log f) "";
+  write f.request.configuration "read by no request\n";
   f
 
 let with_fixture name run =
@@ -106,7 +107,7 @@ let two_labels = ["omega:later"; "alpha:early"]
 let build f project report labels =
   let r = f.request in
   [r.hlab_build; "artifacts"; "--config"; r.build_config; "--workspace"; r.workspace;
-   "--store"; r.store; "--index"; r.index; "--scratch"; r.scratch; "--trace"; r.trace;
+   "--store"; r.store; "--index"; r.index; "--scratch"; r.scratch; "--trace"; Plan.trace r;
    "--system-consumer"; project; "--emit"; r.work / "requests" / report] @ labels
 
 let build_tool f project = build f project (project ^ ".report") ["tool:run"]
@@ -115,6 +116,7 @@ let answer project = Tools.Report (report project)
 let script f = Tools.script f.control
 let calls f = Tools.commands f.control
 let hits = "hit fixture\n"
+let planned count = Printf.sprintf "\nplanned %d\n" count
 
 let declaration (d : Plan.declaration) =
   Printf.sprintf
@@ -136,9 +138,27 @@ let runner : Plan.runner =
    declaration; host_paths;
    module_path = (fun ns -> "modules" / String.concat "/" (String.split_on_char '.' ns) ^ ".sexp")}
 
-let config ?(capabilities = [capability, true]) ?(hidden_paths = []) () : Request.configuration =
-  {limits = {time_ms = 60_000.; memory_bytes = 128_000_000.; max_depth = 10_000};
-   language_library = "foundation/lexicon"; namespace_projects = []; capabilities; hidden_paths}
+(* What a case changes of the configuration: the capabilities, and what is hidden besides. *)
+let config ?(capabilities = [capability, true]) ?(hidden_paths = []) () = capabilities, hidden_paths
+
+(* The fixture's own directory holds the configurations; the two programs are links to this one. *)
+let own_paths f = [f.directory; Filename.dirname (Unix.realpath f.request.hlab_build)]
+
+let configuration_of f (capabilities, hidden_paths) : C.t =
+  let r = f.request in
+  let identity = match Unix.stat r.configuration with
+    | found -> found.st_dev, found.st_ino
+    | exception Unix.Unix_error _ -> 0, 0 in
+  {file = r.configuration; identity;
+   limits = {time_ms = 60_000.; memory_bytes = 128_000_000.; max_depth = 10_000};
+   language_library = "foundation/lexicon"; namespace_projects = []; capabilities;
+   hidden_paths = own_paths f @ hidden_paths;
+   hlab_build = r.hlab_build; build_config = r.build_config; hlab_package = r.hlab_package;
+   package_config = r.package_config; store = r.store; index = r.index; passes = f.passes;
+   scratch = r.scratch; work = r.work}
+
+let ask ?(runner = runner) f configuration labels =
+  Request.run ~runner (configuration_of f configuration) ~workspace:f.request.workspace labels
 
 let create_store f =
   Store.create f.request.store ~layout_version:1l ~algorithm:"b3" ~encoding:"none"
@@ -195,7 +215,7 @@ let clean f =
   check "WORK/run survived" (absent (work_run f));
   check "engine index was created" (absent f.request.index);
   check "engine scratch was created" (absent f.request.scratch);
-  check "engine trace was created" (absent f.request.trace);
+  check "engine trace was created" (absent (Plan.trace f.request));
   (* A separate open-file description must be able to take the lock. Bound the
      check so a leaked lock is reported as a failure rather than hanging the suite. *)
   let pending, ready = Unix.pipe ~cloexec:true () in
@@ -214,12 +234,12 @@ let clean f =
       receive pending;
       reap pid)
 
-let call ?(runner = runner) ?(configuration = config ()) ?(out_name = "out") ?(merge = false) ?work
-    f labels ~status ~stdout ~stderr =
-  let out = f.directory / out_name in
-  let request = match work with None -> f.request | Some work -> {f.request with work} in
+let call ?runner ?(configuration = config ()) ?(merge = false) ?(work = "") f labels ~status
+    ~stdout ~stderr =
+  let f = if work = "" then f else {f with request = {f.request with work}} in
+  let out = f.request.work / "out" in
   let result, actual_out, actual_err = Tools.capture ~merge f.directory (fun () ->
-    Request.run ~runner configuration request {passes = f.passes; out} labels) in
+    ask ?runner f configuration labels) in
   text stdout actual_out;
   text stderr actual_err;
   check (Printf.sprintf "expected status %d, got %d" status result) (result = status);
@@ -284,28 +304,28 @@ let reuse () =
     seed f;
     script f (List.init 4 (fun _ -> answer "alpha"));
     let key = key f "able" ["able"] in
-    let out = call f label ~status:0 ~stdout:(hits ^ "pass alpha:early able " ^ key ^ "\n") ~stderr:"" in
+    let out = call f label ~status:0 ~stdout:(hits ^ planned 1 ^ "pass alpha:early able " ^ key ^ "\n") ~stderr:"" in
     output out (pass_output "alpha" "early" "able");
     text "able\n" (read (runner_log f));
     check "pass entry is absent" (not (absent (entry f key)));
     clean f;
     let configuration = config ~capabilities:[capability, false] () in
-    let again = call ~configuration ~out_name:"hit" f label
-      ~status:0 ~stdout:(hits ^ "hit alpha:early able " ^ key ^ "\n") ~stderr:"" in
+    let again = call ~configuration f label
+      ~status:0 ~stdout:(hits ^ planned 1 ^ "hit alpha:early able " ^ key ^ "\n") ~stderr:"" in
     output again (pass_output "alpha" "early" "able");
     text "able\n" (read (runner_log f));
     (* A lookup would refuse this entry; publication would replace it or add another. *)
     write (entry f key) "";
     let before = listing f.passes "" in
     declare f "alpha" [scenario ~asked:":asked :by-name " "early" "alpha.cases" ["able"]];
-    let ask f out_name =
-      let out = call ~out_name f label ~status:0 ~stdout:(hits ^ "pass alpha:early able by-name\n")
+    let by_name f =
+      let out = call f label ~status:0 ~stdout:(hits ^ planned 1 ^ "pass alpha:early able by-name\n")
           ~stderr:"" in
       output out (pass_output "alpha" "early" "able") in
-    ask f "by-name";
+    by_name f;
     check "a by-name run changed the pass index" (listing f.passes "" = before);
     let without_index = {f with passes = f.directory / "no-passes"} in
-    ask without_index "by-name-again";
+    by_name without_index;
     check "a request only by name created a pass index" (absent without_index.passes);
     text "able\nable\nable\n" (read (runner_log f));
     calls f (List.init 4 (fun _ -> build_tool f "alpha"));
@@ -318,15 +338,15 @@ let not_passed () =
       seed f;
       let before = listing f.request.store "" in
       script f [answer "alpha"; answer "alpha"];
-      let stdout = hits ^ Printf.sprintf "%s alpha:early %s %s\n" verb name (key f name [name]) in
+      let stdout = hits ^ planned 1 ^ Printf.sprintf "%s alpha:early %s %s\n" verb name (key f name [name]) in
       let stderr = Printf.sprintf "error test alpha:early %s: %s\n" name reason in
-      List.iteri (fun i out_name ->
-        let out = call ~out_name f label ~status:1 ~stdout ~stderr in
+      List.iter (fun count ->
+        let out = call f label ~status:1 ~stdout ~stderr in
         output out (run_output "alpha" "early" name (streams_and_results name @ ["statement", statement]));
-        text (String.concat "" (List.init (i + 1) (fun _ -> name ^ "\n"))) (read (runner_log f));
+        text (String.concat "" (List.init count (fun _ -> name ^ "\n"))) (read (runner_log f));
         output f.passes empty_pass_index;
         check "a non-pass changed the store" (listing f.request.store "" = before);
-        clean f) ["out"; "again"];
+        clean f) [1; 2];
       calls f [build_tool f "alpha"; build_tool f "alpha"]))
     ["failing", "failure", "wrong answer", statement_failure;
      "timing", "timeout", "no reason", statement_timeout;
@@ -343,7 +363,7 @@ let no_capability () =
     script f [answer "alpha"];
     let configuration = config ~capabilities:[capability, false] () in
     let out = call ~configuration f label ~status:1
-      ~stdout:(hits ^ "unavailable alpha:early able " ^ key f "able" ["able"] ^ " linux-process\n")
+      ~stdout:(hits ^ planned 1 ^ "unavailable alpha:early able " ^ key f "able" ["able"] ^ " linux-process\n")
       ~stderr:"error test alpha:early able: host capability linux-process is stated absent\n" in
     output out (run_output "alpha" "early" "able" []);
     output f.passes empty_pass_index;
@@ -360,7 +380,7 @@ let ordered () =
     seed f;
     script f [answer "alpha"; answer "omega"];
     let out = call f (two_labels @ label) ~status:1
-      ~stdout:(hits ^ hits ^ "failure alpha:early failing " ^ key f "failing" tests ^ "\n"
+      ~stdout:(hits ^ hits ^ planned 3 ^ "failure alpha:early failing " ^ key f "failing" tests ^ "\n"
         ^ "pass alpha:early able " ^ key f "able" tests ^ "\n"
         ^ "pass omega:later good " ^ encoded_key f "omega" "later" "good" ["good"] ^ "\n")
       ~stderr:"error test alpha:early failing: wrong answer\n" in
@@ -369,10 +389,24 @@ let ordered () =
        @ pass_output "alpha" "early" "able" @ pass_output "omega" "later" "good"));
     text "failing\nable\ngood\n" (read (runner_log f));
     calls f [build_tool f "alpha"; build_tool f "omega"];
-    clean f)
+    clean f;
+    (* Without a label: what is asked by its name is told and left out. *)
+    let by_name project name =
+      declare f project [scenario ~asked:":asked :by-name " name (project ^ ".cases") ["able"]] in
+    by_name "omega" "later";
+    script f (List.init 3 (fun _ -> answer "alpha"));
+    ignore (call f [] ~status:1
+      ~stdout:("by-name omega:later\n" ^ hits ^ planned 2
+        ^ "failure alpha:early failing " ^ key f "failing" tests ^ "\n"
+        ^ "hit alpha:early able " ^ key f "able" tests ^ "\n")
+      ~stderr:"error test alpha:early failing: wrong answer\n");
+    by_name "alpha" "early";
+    ignore (call f [] ~status:1 ~stdout:"by-name alpha:early\nby-name omega:later\n"
+      ~stderr:"error test the workspace holds no scenario that is asked with the workspace\n");
+    calls f [build_tool f "alpha"; build_tool f "omega"; build_tool f "alpha"])
 
-let refused ?(configuration = config ()) ?(status = 1) ?(stdout = "") ?(out_name = "out") f labels stderr =
-  let out = call ~configuration ~out_name f labels ~status ~stdout ~stderr in
+let refused ?(configuration = config ()) ?(status = 1) ?(stdout = "") f labels stderr =
+  let out = call ~configuration f labels ~status ~stdout ~stderr in
   output out [];
   text "" (read (runner_log f));
   clean f
@@ -408,15 +442,15 @@ let planning_refusals () =
     calls f [];
     seed f;
     script f [answer "alpha"; answer "omega"];
-    List.iter (fun (out_name, asked, message) ->
+    List.iter (fun (asked, message) ->
       declare f "omega" [scenario ~asked "later" "omega.cases" ["good"]];
-      refused ~out_name f two_labels
+      refused f two_labels
         ("error evaluation-invalid " ^ at path 2 14 ^ ": scenario later: " ^ message ^ "\n"
          ^ "  evaluating " ^ path ^ "\n");
       calls f [];
       check "planning refusal opened the pass index" (absent f.passes))
-      ["missing-asked", "", "missing field :asked";
-       "invalid-asked", ":asked :sometimes ", "field :asked: expected :with-workspace or :by-name"]);
+      ["", "missing field :asked";
+       ":asked :sometimes ", "field :asked: expected :with-workspace or :by-name"]);
   with_fixture "unstated capability: planning config diagnostic and status 2" (fun f ->
     first f ["able"];
     later f;
@@ -484,9 +518,9 @@ let root_scenario ?(test = "able") f =
 let candidate f =
   let r = f.request in
   [r.hlab_package; "candidate"; "--config"; r.package_config; "--workspace"; r.workspace;
-   "--revision"; r.revision; "--platform"; "a-linux"; "--hlab-build"; r.hlab_build;
+   "--revision"; "workspace"; "--platform"; "a-linux"; "--hlab-build"; r.hlab_build;
    "--build-config"; r.build_config; "--store"; r.store; "--index"; r.index; "--scratch"; r.scratch;
-   "--trace"; r.trace; "--work"; r.work / "package"; "tool:a"]
+   "--trace"; Plan.trace r; "--work"; r.work / "package"; "tool:a"]
 
 let install f =
   [f.request.hlab_package; "install"; "--store"; f.request.store; "--candidate"; node_text root_candidate;
@@ -526,7 +560,7 @@ let escaped_test_cases () =
     let configuration = config ~capabilities:[capability, false] () in
     let key = encoded_key ~module_bytes f "alpha" "early" name [name] in
     let out = call ~runner ~configuration f label ~status:1
-      ~stdout:(hits ^ "unavailable alpha:early one\\ two\\nthree\\\\four " ^ key ^ " linux-process\n")
+      ~stdout:(hits ^ planned 1 ^ "unavailable alpha:early one\\ two\\nthree\\\\four " ^ key ^ " linux-process\n")
       ~stderr:"error test alpha:early one\\ two\\nthree\\\\four: host capability linux-process is stated absent\n" in
     output out (run_output "alpha" "early" name []);
     text "" (read (runner_log f));
@@ -539,7 +573,7 @@ let escaped_test_cases () =
     write (f.control / "long-install") "";
     script f [answer "alpha"; Tools.Output candidate_output; Tools.Empty_install];
     let path = "environments/box/base/" ^ String.concat "/" long_directories ^ "/leaf" in
-    let out = call ~runner f label ~status:1 ~stdout:(hits ^ candidate_output)
+    let out = call ~runner f label ~status:1 ~stdout:(hits ^ candidate_output ^ planned 1)
       ~stderr:(Printf.sprintf "error test alpha:early one\\ two\\nthree\\\\four: invalid input path %S\n" path) in
     output out [];
     text "" (read (runner_log f));
@@ -552,24 +586,31 @@ let package_cases () =
     script f [answer "alpha"; Tools.Exit (9, "error package fixture failed\n")];
     refused ~stdout:hits f label
       "error package fixture failed\nerror package hlab-package candidate exited with status 9\n";
-    calls f [build_tool f "alpha"; candidate f]);
+    let package = f.request.work / "package" in
+    Unix.rmdir package;
+    Unix.symlink f.directory package;
+    script f (List.init 3 (fun _ -> answer "alpha"));
+    refused ~stdout:hits f label ("error system " ^ package ^ ": Not a directory\n");
+    calls f [build_tool f "alpha"; candidate f; build_tool f "alpha"]);
   with_fixture "package install error cleans the run and ends the request" (fun f ->
     root_scenario f;
     later f;
     seed f;
     script f [answer "alpha"; answer "omega"; Tools.Output candidate_output;
               Tools.Exit (7, "error package cannot install fixture\n")];
-    refused ~stdout:(hits ^ hits ^ candidate_output) f two_labels
+    refused ~stdout:(hits ^ hits ^ candidate_output ^ planned 2) f two_labels
       "error package cannot install fixture\nerror package hlab-package install exited with status 7\n";
     calls f [build_tool f "alpha"; build_tool f "omega"; candidate f; install f]);
   with_fixture "empty installed root is a run infrastructure error and the next run passes" (fun f ->
     root_scenario f;
     later f;
     seed f;
+    (* The package manager leaves its last line without an end. *)
+    let candidate_output = candidate_output ^ "unended" in
     script f [answer "alpha"; answer "omega"; Tools.Output candidate_output; Tools.Empty_install];
     let root_key = encoded_key ~roots:["environments/box/base", [root_package]] f "alpha" "early" "able" ["able"] in
     let out = call ~merge:true f two_labels ~status:1 ~stderr:""
-      ~stdout:(hits ^ hits ^ candidate_output
+      ~stdout:(hits ^ hits ^ candidate_output ^ planned 2
         ^ "error test alpha:early able: input directory holds \"environments\", which no input names\n"
         ^ "infrastructure-error alpha:early able " ^ root_key ^ "\n"
         ^ "pass omega:later good " ^ encoded_key f "omega" "later" "good" ["good"] ^ "\n") in
@@ -601,7 +642,7 @@ let work_cases () =
       Unix.close notify;
       (try
          let out = call f label ~status:0
-           ~stdout:(hits ^ "pass alpha:early able " ^ key f "able" ["able"] ^ "\n") ~stderr:"" in
+           ~stdout:(hits ^ planned 1 ^ "pass alpha:early able " ^ key f "able" ["able"] ^ "\n") ~stderr:"" in
          output out (pass_output "alpha" "early" "able");
          send done_write;
          Unix._exit 0
@@ -616,7 +657,7 @@ let work_cases () =
              Give the ready child time to reach acquire before releasing. *)
           let ready, _, _ = Unix.select [done_read] [] [] 0.5 in
           check "request ended while WORK was held" (ready = []);
-          check "OUT was created before the lock was taken" (absent (f.directory / "out"));
+          check "OUT was created before the lock was taken" (absent (f.request.work / "out"));
           text "stale run" (read (old / "leftover")));
         receive done_read;
         reap pid;
@@ -640,6 +681,13 @@ let work_cases () =
     Unix.unlink (work_run f);
     calls f [];
     clean f);
+  List.iter (fun (name, make, message) ->
+    with_fixture ("an entry of the wrong kind at WORK/" ^ name) (fun f ->
+      let path = f.request.work / name in
+      make path;
+      ignore (call f label ~status:1 ~stdout:""
+        ~stderr:(Printf.sprintf "error system %s: %s\n" path message))))
+    ["out", (fun path -> write path ""), "Not a directory"; "trace", mkdir, "Is a directory"];
   with_fixture "system planning error escapes a line feed in its path" (fun f ->
     first f ["able"];
     let work = f.directory / "work\nname" in
@@ -651,6 +699,36 @@ let work_cases () =
     check "system failure left a run" (absent (work / "run"));
     calls f [];
     clean {f with request = {f.request with work}})
+
+let turned_link () =
+  with_fixture "a link turned while WORK is held: the second look refuses and removes nothing" (fun f ->
+    let work = f.request.work and link = f.directory / "index link" in
+    mkdir f.request.index;
+    Unix.symlink f.request.index link;
+    List.iter (fun name -> mkdir (work / name); write (work / name / "left") name) ["run"; "out"];
+    write (work / "trace") "of an earlier request\n";
+    let before = listing work "" in
+    let fd = Test_linux.open_directory work in
+    Test_linux.lock_exclusive fd;
+    flush_all ();
+    match Unix.fork () with
+    | 0 ->
+      Unix.close fd;
+      (try
+         ignore (call {f with request = {f.request with index = link}} label ~status:2 ~stdout:""
+           ~stderr:(Printf.sprintf "error config %s: index %s is inside work %s\n"
+                      f.request.configuration link work));
+         Unix._exit 0
+       with e -> Printf.eprintf "request child: %s\n%!" (Printexc.to_string e); Unix._exit 1)
+    | pid ->
+      Fun.protect ~finally:(fun () -> stop pid) (fun () ->
+        wait_for_flock pid;
+        Unix.unlink link;
+        Unix.symlink (work / "out") link;
+        Unix.close fd;
+        reap pid);
+      check "a refused request changed WORK" (listing work "" = before);
+      check "a refused request created PASSES" (absent f.passes))
 
 let work_contents_cases () =
   with_fixture "M1b: the first foreign work entry is refused before the lock" (fun f ->
@@ -670,7 +748,7 @@ let work_contents_cases () =
       Unix.close fd;
       (try
          let out = call f label ~status:2 ~stdout:""
-           ~stderr:("error usage --work " ^ f.request.work ^ " holds a-foreign, which the test command did not make\n") in
+           ~stderr:("error config " ^ f.request.configuration ^ ": work " ^ f.request.work ^ " holds a-foreign, which the test command did not make\n") in
          check "work refusal created OUT" (absent out);
          check "work refusal created PASSES" (absent f.passes);
          check "work refusal changed a user entry" (listing f.request.work "" = before);
@@ -683,44 +761,33 @@ let work_contents_cases () =
       Fun.protect ~finally:(fun () -> stop pid; Unix.close pending; Unix.close fd) (fun () ->
         receive pending;
         reap pid));
-  with_fixture "M1b: work with only run, requests and package is accepted" (fun f ->
-    List.iter (fun name -> mkdir (f.request.work / name)) ["run"; "requests"; "package"];
+  with_fixture "M1b: work with only the command's five entries is accepted, and emptied" (fun f ->
+    List.iter (fun name -> mkdir (f.request.work / name)) ["run"; "requests"; "package"; "out"];
+    write (f.request.work / "out/stale") "of an earlier request\n";
+    write (Plan.trace f.request) "of an earlier request\n";
     write (work_run f / "stale") "left from an earlier request\n";
     first f ["able"];
     seed f;
     script f [answer "alpha"];
     let out = call f label ~status:0
-      ~stdout:(hits ^ "pass alpha:early able " ^ key f "able" ["able"] ^ "\n") ~stderr:"" in
+      ~stdout:(hits ^ planned 1 ^ "pass alpha:early able " ^ key f "able" ["able"] ^ "\n") ~stderr:"" in
     output out (pass_output "alpha" "early" "able");
     text "able\n" (read (runner_log f));
     calls f [build_tool f "alpha"];
     clean f)
 
 let root_host_path_cases () =
-  List.iter (fun (name, trace_at_root, hidden_at_root) ->
-    with_fixture name (fun f ->
-      first f ["able"];
-      seed f;
-      script f [answer "alpha"];
-      let trace = if trace_at_root then "/t" else f.request.trace in
-      let hidden = f.directory / "hidden-root" in
-      let hidden_paths =
-        if hidden_at_root then (Unix.symlink "/" hidden; [hidden]) else [] in
-      let configuration = config ~hidden_paths () in
-      let request = {f.request with trace} in
-      let stdout = hits in
-      let stderr =
-        if trace_at_root then "error usage --trace /t lies in /\n"
-        else "error config " ^ request.configuration ^ ": hidden path " ^ hidden ^ " leads to /\n" in
-      let out = call ~configuration {f with request} label ~status:2 ~stdout ~stderr in
-      output out [];
-      output f.passes empty_pass_index;
-      text "" (read (runner_log f));
-      calls f [build_tool {f with request} "alpha"];
-      clean f))
-    ["H3: trace parent is root", true, false;
-     "H3: configured hidden path resolves to root", false, true;
-     "H3: trace parent takes precedence over a configured hidden path", true, true]
+  with_fixture "H3: configured hidden path resolves to root" (fun f ->
+    first f ["able"];
+    seed f;
+    script f [answer "alpha"];
+    let hidden = f.directory / "hidden-root" in
+    Unix.symlink "/" hidden;
+    let configuration = config ~hidden_paths:[hidden] () in
+    refused ~configuration ~status:2 ~stdout:(hits ^ planned 1) f label
+      ("error config " ^ f.request.configuration ^ ": hidden path " ^ hidden ^ " leads to /\n");
+    output f.passes empty_pass_index;
+    calls f [build_tool f "alpha"])
 
 let host_path_cases () =
   List.iter (fun (limit, expected_status) ->
@@ -728,8 +795,7 @@ let host_path_cases () =
       first f ["able"];
       seed f;
       script f [answer "alpha"];
-      let out = f.directory / "out" in
-      let base_paths = [f.request.workspace; f.request.store; f.passes; f.request.work; out; f.directory] in
+      let base_paths = [f.request.workspace; f.request.store; f.passes; f.request.work] @ own_paths f in
       let parent = ref f.directory in
       (* Share a long, existing prefix so the fixture uses a few hundred files
          instead of thousands. The full path fits Linux's 4095-byte bound. *)
@@ -761,12 +827,12 @@ let host_path_cases () =
       let configuration = config ~hidden_paths:(alias :: (f.directory / "missing") :: paths) () in
       if expected_status = 0 then begin
         let out = call ~runner ~configuration f label ~status:0
-          ~stdout:(hits ^ "pass alpha:early able " ^ key f "able" ["able"] ^ "\n") ~stderr:"" in
+          ~stdout:(hits ^ planned 1 ^ "pass alpha:early able " ^ key f "able" ["able"] ^ "\n") ~stderr:"" in
         output out (pass_output "alpha" "early" "able");
         check "no host-path file was written" (!calls_seen > 0);
         text "able\n" (read (runner_log f))
       end else begin
-        let out = call ~runner ~configuration f label ~status:2 ~stdout:hits
+        let out = call ~runner ~configuration f label ~status:2 ~stdout:(hits ^ planned 1)
           ~stderr:("error config " ^ f.request.configuration ^ ": the host paths are longer than 1048576 bytes\n") in
         output out [];
         text "" (read (runner_log f))
@@ -795,7 +861,7 @@ let output_modes () =
       let mask = Unix.umask 0o400 in
       Fun.protect ~finally:(fun () -> ignore (Unix.umask mask)) (fun () ->
         call ~configuration f label ~status:1
-          ~stdout:(hits ^ "unavailable alpha:early able " ^ key f "able" ["able"] ^ " linux-process\n")
+          ~stdout:(hits ^ planned 1 ^ "unavailable alpha:early able " ^ key f "able" ["able"] ^ " linux-process\n")
           ~stderr:"error test alpha:early able: host capability linux-process is stated absent\n") in
     (* Stat the known paths first: the mask can make a broken output directory
        unlistable even while all its descendants are still reachable. *)
@@ -812,7 +878,7 @@ let index_cases () =
     seed f;
     script f [answer "alpha"];
     mkdir f.passes;
-    refused ~stdout:hits f label ("error pass-index " ^ f.passes ^ ": not an index of passes\n");
+    refused ~stdout:(hits ^ planned 1) f label ("error pass-index " ^ f.passes ^ ": not an index of passes\n");
     output f.passes [];
     calls f [build_tool f "alpha"]);
   with_fixture "pass-index-corrupt lookup stops before a run" (fun f ->
@@ -823,7 +889,7 @@ let index_cases () =
     let entry = entry f (key f "able" ["able"]) in
     mkdir (Filename.dirname entry);
     write entry "HTS";
-    refused ~stdout:hits f label ("error pass-index-corrupt " ^ entry ^ ": truncated\n");
+    refused ~stdout:(hits ^ planned 1) f label ("error pass-index-corrupt " ^ entry ^ ": truncated\n");
     text "HTS" (read entry);
     calls f [build_tool f "alpha"]);
   with_fixture "pass-index publication fails before commit and does not continue" (fun f ->
@@ -836,7 +902,7 @@ let index_cases () =
     let target = f.directory / "untouched" in
     mkdir target;
     Unix.symlink target tmp;
-    let out = call f two_labels ~status:1 ~stdout:(hits ^ hits)
+    let out = call f two_labels ~status:1 ~stdout:(hits ^ hits ^ planned 2)
       ~stderr:("error pass-index " ^ tmp ^ ": Too many levels of symbolic links\n") in
     output out [];
     output (f.passes / "entries") [];
@@ -847,8 +913,8 @@ let index_cases () =
     text "able\n" (read (runner_log f));
     clean f;
     Unix.unlink tmp;
-    let out = call ~out_name:"retry" f label ~status:0
-      ~stdout:(hits ^ "pass alpha:early able " ^ key f "able" ["able"] ^ "\n") ~stderr:"" in
+    let out = call f label ~status:0
+      ~stdout:(hits ^ planned 1 ^ "pass alpha:early able " ^ key f "able" ["able"] ^ "\n") ~stderr:"" in
     output out (pass_output "alpha" "early" "able");
     text "able\nable\n" (read (runner_log f));
     calls f [build_tool f "alpha"; build_tool f "omega"; build_tool f "alpha"];
@@ -874,16 +940,16 @@ let eviction () =
       seed f;
       script f [answer "alpha"; answer "alpha"; answer "alpha"];
       let key = key f "able" ["able"] in
-      let pass out_name =
-        let out = call ~out_name f label ~status:0
-          ~stdout:(hits ^ "pass alpha:early able " ^ key ^ "\n") ~stderr:"" in
+      let pass () =
+        let out = call f label ~status:0
+          ~stdout:(hits ^ planned 1 ^ "pass alpha:early able " ^ key ^ "\n") ~stderr:"" in
         output out (pass_output "alpha" "early" "able");
         clean f in
-      pass "out";
+      pass ();
       evict f key;
-      pass "again";
-      let out = call ~out_name:"hit" f label ~status:0
-        ~stdout:(hits ^ "hit alpha:early able " ^ key ^ "\n") ~stderr:"" in
+      pass ();
+      let out = call f label ~status:0
+        ~stdout:(hits ^ planned 1 ^ "hit alpha:early able " ^ key ^ "\n") ~stderr:"" in
       output out (pass_output "alpha" "early" "able");
       text "able\nable\n" (read (runner_log f));
       calls f [build_tool f "alpha"; build_tool f "alpha"; build_tool f "alpha"];
@@ -897,7 +963,7 @@ let stable_inputs () =
     seed f;
     script f [answer "alpha"; answer "alpha"];
     let key = key f "able" ["able"] in
-    let out = call f label ~status:0 ~stdout:(hits ^ "pass alpha:early able " ^ key ^ "\n") ~stderr:"" in
+    let out = call f label ~status:0 ~stdout:(hits ^ planned 1 ^ "pass alpha:early able " ^ key ^ "\n") ~stderr:"" in
     output out (pass_output "alpha" "early" "able");
     clean f;
     let file = test_file f "alpha" in
@@ -906,15 +972,13 @@ let stable_inputs () =
     let hidden = f.directory / "another hidden path" in
     mkdir work;
     mkdir hidden;
-    let out = call ~out_name:"hit" ~work ~configuration:(config ~hidden_paths:[hidden] ()) f label
-      ~status:0 ~stdout:(hits ^ "hit alpha:early able " ^ key ^ "\n") ~stderr:"" in
+    let out = call ~work ~configuration:(config ~hidden_paths:[hidden] ()) f label
+      ~status:0 ~stdout:(hits ^ planned 1 ^ "hit alpha:early able " ^ key ^ "\n") ~stderr:"" in
     output out (pass_output "alpha" "early" "able");
     text "able\n" (read (runner_log f));
-    let args = build_tool f "alpha" in
-    let second_args = List.map (fun arg -> if arg = f.request.work / "requests/alpha.report"
-        then work / "requests/alpha.report" else arg) args in
-    calls f [args; second_args];
-    clean {f with request = {f.request with work}})
+    let moved = {f with request = {f.request with work}} in
+    calls f [build_tool f "alpha"; build_tool moved "alpha"];
+    clean moved)
 
 let closure_change () =
   with_fixture "an edited scenario namespace reruns only the tests whose closure holds it" (fun f ->
@@ -926,15 +990,15 @@ let closure_change () =
     let omega = encoded_key f "omega" "later" "good" ["good"] in
     let expected = pass_output "alpha" "early" "able" @ pass_output "omega" "later" "good" in
     let out = call f two_labels ~status:0
-      ~stdout:(hits ^ hits ^ "pass alpha:early able " ^ alpha ^ "\npass omega:later good " ^ omega ^ "\n") ~stderr:"" in
+      ~stdout:(hits ^ hits ^ planned 2 ^ "pass alpha:early able " ^ alpha ^ "\npass omega:later good " ^ omega ^ "\n") ~stderr:"" in
     output out expected;
     clean f;
     let module_bytes = standard_source "alpha" ["able"] ^ "; the closure's bytes changed\n" in
     write (source f "alpha") module_bytes;
     let changed = encoded_key ~module_bytes f "alpha" "early" "able" ["able"] in
     check "edited module fixture did not change the key" (changed <> alpha);
-    let out = call ~out_name:"again" f two_labels ~status:0
-      ~stdout:(hits ^ hits ^ "pass alpha:early able " ^ changed ^ "\nhit omega:later good " ^ omega ^ "\n") ~stderr:"" in
+    let out = call f two_labels ~status:0
+      ~stdout:(hits ^ hits ^ planned 2 ^ "pass alpha:early able " ^ changed ^ "\nhit omega:later good " ^ omega ^ "\n") ~stderr:"" in
     output out expected;
     text "able\ngood\nable\n" (read (runner_log f));
     calls f [build_tool f "alpha"; build_tool f "omega"; build_tool f "alpha"; build_tool f "omega"];
@@ -959,7 +1023,7 @@ let limited_restore_child directory =
       Store.materialize store ref_ (f.directory / "probe") false)) in
   check ("the store probe did not report EFBIG: " ^ diagnostic)
     (String.ends_with ~suffix:"File too large (os error 27)" diagnostic);
-  let out = call f two_labels ~status:1 ~stdout:(hits ^ hits)
+  let out = call f two_labels ~status:1 ~stdout:(hits ^ hits ^ planned 2)
     ~stderr:("error store " ^ diagnostic ^ "\n") in
   output out earlier_results;
   text "" (read (runner_log f));
@@ -972,7 +1036,7 @@ let store_cases () =
     script f [answer "alpha"];
     let diagnostic = store_diagnostic (fun status -> status <> Store.err_corrupt)
         (fun () -> Store.with_store f.request.store (fun _ -> ())) in
-    refused ~stdout:hits f label ("error store " ^ diagnostic ^ "\n");
+    refused ~stdout:(hits ^ planned 1) f label ("error store " ^ diagnostic ^ "\n");
     check "failed store open created passes" (absent f.passes);
     check "request created the store" (absent f.request.store);
     calls f [build_tool f "alpha"]);
@@ -987,7 +1051,7 @@ let store_cases () =
         store_diagnostic ((=) expected) (fun () ->
           Store.materialize store ref_ (f.directory / "probe") true)) in
       script f [answer "alpha"; answer "omega"];
-      refused ~stdout:(hits ^ hits) f two_labels ("error " ^ code ^ " " ^ diagnostic ^ "\n");
+      refused ~stdout:(hits ^ hits ^ planned 2) f two_labels ("error " ^ code ^ " " ^ diagnostic ^ "\n");
       output (f.passes / "entries") [];
       calls f [build_tool f "alpha"; build_tool f "omega"]))
     ["store artifact missing", "store", Unix.unlink, Store.err_missing;
@@ -1028,8 +1092,8 @@ let publication_case ~fault =
     let later_key = encoded_key f "omega" "later" "good" ["good"] in
     let shard = Filename.dirname (entry f key) in
     let status, stdout, stderr, expected_tree, log =
-      if fault then 1, hits ^ hits, "error pass-index " ^ shard ^ ": Input/output error\n", [], "able\n"
-      else 0, hits ^ hits ^ "pass alpha:early able " ^ key ^ "\npass omega:later good " ^ later_key ^ "\n",
+      if fault then 1, hits ^ hits ^ planned 2, "error pass-index " ^ shard ^ ": Input/output error\n", [], "able\n"
+      else 0, hits ^ hits ^ planned 2 ^ "pass alpha:early able " ^ key ^ "\npass omega:later good " ^ later_key ^ "\n",
         "", pass_output "alpha" "early" "able" @ pass_output "omega" "later" "good", "able\ngood\n" in
     let out = call f two_labels ~status ~stdout ~stderr in
     output out expected_tree;
@@ -1039,8 +1103,8 @@ let publication_case ~fault =
     output (f.passes / "tmp") [];
     clean f;
     let configuration = config ~capabilities:[capability, false] () in
-    let retry = call ~configuration ~out_name:"retry" f label ~status:0
-      ~stdout:(hits ^ "hit alpha:early able " ^ key ^ "\n") ~stderr:"" in
+    let retry = call ~configuration f label ~status:0
+      ~stdout:(hits ^ planned 1 ^ "hit alpha:early able " ^ key ^ "\n") ~stderr:"" in
     output retry (pass_output "alpha" "early" "able");
     text log (read (runner_log f));
     calls f [build_tool f "alpha"; build_tool f "omega"; build_tool f "alpha"];
@@ -1054,17 +1118,17 @@ let lookup_close_case ~fault =
     script f [answer "alpha"; answer "alpha"; answer "alpha"];
     let key = key f "able" ["able"] in
     let normal = pass_output "alpha" "early" "able" in
-    let out = call f label ~status:0 ~stdout:(hits ^ "pass alpha:early able " ^ key ^ "\n") ~stderr:"" in
+    let out = call f label ~status:0 ~stdout:(hits ^ planned 1 ^ "pass alpha:early able " ^ key ^ "\n") ~stderr:"" in
     output out normal;
     clean f;
-    let hit = hits ^ "hit alpha:early able " ^ key ^ "\n" in
+    let hit = hits ^ planned 1 ^ "hit alpha:early able " ^ key ^ "\n" in
     let status, stdout, stderr, expected_tree =
-      if fault then 1, hits, "error pass-index " ^ entry f key ^ ": Input/output error\n", []
+      if fault then 1, hits ^ planned 1, "error pass-index " ^ entry f key ^ ": Input/output error\n", []
       else 0, hit, "", normal in
-    let out = call ~out_name:"lookup" f label ~status ~stdout ~stderr in
+    let out = call f label ~status ~stdout ~stderr in
     output out expected_tree;
     clean f;
-    let out = call ~out_name:"retry" f label ~status:0 ~stdout:hit ~stderr:"" in
+    let out = call f label ~status:0 ~stdout:hit ~stderr:"" in
     output out normal;
     text "able\n" (read (runner_log f));
     calls f [build_tool f "alpha"; build_tool f "alpha"; build_tool f "alpha"];
@@ -1085,16 +1149,16 @@ let prepare_cleanup_case phase =
     match phase with
     | `Baseline ->
       let out = call f label ~status:0
-        ~stdout:(hits ^ "pass alpha:early able " ^ key f "able" ["able"] ^ "\n") ~stderr:"" in
+        ~stdout:(hits ^ planned 1 ^ "pass alpha:early able " ^ key f "able" ["able"] ^ "\n") ~stderr:"" in
       output out (pass_output "alpha" "early" "able");
       clean f
     | `Prepare_error ->
-      refused ~stdout:hits f label
+      refused ~stdout:(hits ^ planned 1) f label
         ("error work command: mkdirat " ^ work_run f / "in" ^ ": Input/output error\n")
     | `Both_errors ->
-      let out = f.directory / "out" in
-      let status, stdout, stderr = Tools.capture f.directory (fun () ->
-        Request.run ~runner (config ()) f.request {passes = f.passes; out} label) in
+      let out = f.request.work / "out" in
+      let status, stdout, stderr =
+        Tools.capture f.directory (fun () -> ask f (config ()) label) in
       check "partial WORK/run did not remain after the injected failures" (not (absent (work_run f)));
       (* An independent process tries a new lock while this caller is alive.
          Nonblocking flock distinguishes a held lock from a stalled observer. *)
@@ -1108,7 +1172,7 @@ let prepare_cleanup_case phase =
           (match lock with Unix.WEXITED n -> "exit " ^ string_of_int n | _ -> "observer interrupted") stderr)
         (lock = Unix.WEXITED 42);
       check "request did not return status 1" (status = 1);
-      text hits stdout;
+      text (hits ^ planned 1) stdout;
       text expected stderr;
       output out [];
       text "" (read (runner_log f));
@@ -1124,9 +1188,9 @@ let materialization_cleanup_case ~fault =
       store_diagnostic ((=) Store.err_missing) (fun () ->
         Store.materialize store (runner_ref ()) (f.directory / "probe") true)) in
     let stderr = "error store " ^ diagnostic ^ "\n" in
-    if not fault then refused ~stdout:hits f label stderr
+    if not fault then refused ~stdout:(hits ^ planned 1) f label stderr
     else begin
-      let out = call f label ~status:1 ~stdout:hits
+      let out = call f label ~status:1 ~stdout:(hits ^ planned 1)
         ~stderr:(stderr ^ "error work " ^ cleanup_diagnostic f ^ "\n") in
       output out [];
       text "" (read (runner_log f));
@@ -1136,7 +1200,9 @@ let materialization_cleanup_case ~fault =
 (* Only the guarded child constructs a request with these arguments. Its three
    standard descriptors are the fixture's files (stdin is /dev/null). It does
    not open any writable descriptors itself, even if request preflight regresses. *)
-let root_guard_child directory work passes out =
+let root_guard_child directory keyword path =
+  (* It reads the files of the fixture, which openat refuses later. *)
+  let configuration = configuration_of (fixture_in directory) (config ()) in
   let tracer =
     String.split_on_char '\n' (read "/proc/self/status")
     |> List.find_map (fun line ->
@@ -1161,8 +1227,14 @@ let root_guard_child directory work passes out =
   blocked (fun () -> mkdir (directory / "mkdir-probe"));
   blocked (fun () ->
     Unix.close (Unix.openfile (directory / "open-probe") [Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL] 0o600));
-  let request = { (request_in directory) with work } in
-  exit (Request.run ~runner (config ()) request {passes; out} label)
+  let configuration = match keyword with
+    | "store" -> {configuration with store = path}
+    | "index" -> {configuration with index = path}
+    | "passes" -> {configuration with passes = path}
+    | "scratch" -> {configuration with scratch = path}
+    | "work" -> {configuration with work = path}
+    | _ -> failwith "no such line" in
+  exit (Request.run ~runner configuration ~workspace:(directory / "workspace") label)
 
 let () =
   match Filename.basename Sys.argv.(0), Array.to_list Sys.argv with
@@ -1181,8 +1253,8 @@ let () =
   | _, [_; "--materialization-cleanup-baseline"] -> materialization_cleanup_case ~fault:false; finish ()
   | _, [_; "--materialization-cleanup-error"] -> materialization_cleanup_case ~fault:true; finish ()
   | _, [_; "--limited-restore-child"; directory] -> limited_restore_child directory
-  | _, [_; "--root-guard-child"; directory; work; passes; out] ->
-    root_guard_child directory work passes out
+  | _, [_; "--root-guard-child"; directory; keyword; path] ->
+    root_guard_child directory keyword path
   | _, [_] ->
     Unix.putenv "REQUEST_FIXTURE_AMBIENT" "must not reach tools";
     ignore (Unix.umask 0o022);
@@ -1195,6 +1267,7 @@ let () =
     package_cases ();
     escaped_test_cases ();
     work_cases ();
+    turned_link ();
     work_contents_cases ();
     host_path_cases ();
     root_host_path_cases ();

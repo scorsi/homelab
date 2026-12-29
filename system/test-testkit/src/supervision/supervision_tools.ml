@@ -478,7 +478,11 @@ let paths calls =
   List.iter (fun (call : Reader.call) ->
     let path =
       match call.name, call.arguments with
-      | ("openat" | "openat2" | "mkdirat" | "newfstatat" | "unlinkat" | "fchmodat"),
+      (* The entry of an open descriptor is what it was opened on. *)
+      | "fchmodat", _ :: Text name :: _ when Filename.dirname name = "/proc/self/fd" ->
+          Option.bind (int_of_string_opt (Filename.basename name))
+            (Hashtbl.find_opt descriptors)
+      | ("openat" | "openat2" | "mkdirat" | "newfstatat" | "unlinkat"),
         Descriptor (descriptor, target) :: Text name :: _ ->
           if String.starts_with ~prefix:"/" name then Some name
           else Option.map (fun directory -> directory / name) (base descriptor target)

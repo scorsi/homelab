@@ -366,45 +366,28 @@ let guard_rules =
   List.map (fun call -> rule call (Reader.onward 1) (Error "EPERM")) denied
   @ [ rule "openat" (Reader.onward 256) (Error "EPERM") ]
 
-type place = Safe | Root | Link
+(* One variant for each line of the configuration that names a directory of the request. *)
+let root_variants = [ "store"; "index"; "passes"; "scratch"; "work" ]
 
-let root_variants =
-  [ "M1a: --work is root", (Root, Safe, Safe, "work");
-    "M1a: --work resolves to root", (Link, Safe, Safe, "work");
-    "M1a: --passes resolves to root", (Safe, Link, Safe, "passes");
-    "M1a: --out resolves to root", (Safe, Safe, Link, "out");
-    "M1a: --work precedes --passes and --out", (Link, Link, Link, "work");
-    "M1a: --passes precedes --out", (Safe, Link, Link, "passes") ]
-
-let root_variant ~tracer ~request ~runtime directory number (name, (work, passes, out, first)) =
-  let fixture = directory / ("variant-" ^ string_of_int number) in
+let root_variant ~tracer ~request ~runtime directory name =
+  let fixture = directory / ("variant-" ^ name) in
   List.iter (fun path -> make_directory (fixture / path)) [ "workspace"; "tools"; "work" ];
   List.iter (fun tool -> Unix.symlink request (fixture / "tools" / tool))
     [ "hlab-build"; "hlab-package" ];
   write (fixture / "tools/calls") "";
-  let path option place safe =
-    match place with
-    | Safe -> safe
-    | Root -> "/"
-    | Link ->
-      let link = fixture / (option ^ "-root-link") in
-      Unix.symlink "/" link;
-      link
-  in
-  let safe_out = fixture / "out" in
-  let work = path "work" work (fixture / "work") in
-  let passes = path "passes" passes (fixture / "passes") in
-  let out = path "out" out safe_out in
+  let link = fixture / "root-link" in
+  Unix.symlink "/" link;
   let stdout = fixture / "stdout" and stderr = fixture / "stderr" in
   let trace = fixture / "trace" in
   let ended, events =
     traced ~tracer ~trace ~calls:[ "flock"; "mkdir"; "openat" ] ~bytes:0 ~rules:guard_rules
-      ~program:request ~arguments:[ "--root-guard-child"; fixture; work; passes; out ]
+      ~program:request ~arguments:[ "--root-guard-child"; fixture; name; link ]
       ~directory:runtime ~stdout ~stderr ~timeout_ms:60_000
   in
-  let expected = List.assoc first [ "work", work; "passes", passes; "out", out ] in
   text ~evidence:stdout "" (read stdout);
-  text ~evidence:stderr ("error usage --" ^ first ^ " " ^ expected ^ " leads to /\n") (read stderr);
+  text ~evidence:stderr
+    (Printf.sprintf "error config %s: %s %s leads to /\n" (fixture / "test config") name link)
+    (read stderr);
   status ~evidence:stderr (WEXITED 2) ended;
   check ~evidence:trace (name ^ ": no flock before the refusal")
     (occurrences events "flock" = []) "a flock";
@@ -414,13 +397,13 @@ let root_variant ~tracer ~request ~runtime directory number (name, (work, passes
        | _ -> false
        | exception Unix.Unix_error (Unix.ENOENT, _, _) -> true)
       "it exists")
-    [ safe_out; fixture / "passes" ];
+    [ fixture / "store"; fixture / "passes" ];
   check ~evidence:(fixture / "work") (name ^ ": an empty work directory")
     (Suite.entries (fixture / "work") = []) "entries";
   text ~evidence:(fixture / "tools/calls") "" (read (fixture / "tools/calls"))
 
 let roots ~tracer ~request ~runtime directory =
-  List.iteri (root_variant ~tracer ~request ~runtime directory) root_variants
+  List.iter (root_variant ~tracer ~request ~runtime directory) root_variants
 
 let request_cases ~tracer ~request ~sources =
   let case name run =

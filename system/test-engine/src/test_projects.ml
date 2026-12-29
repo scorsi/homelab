@@ -246,6 +246,15 @@ let project index name =
   | Some _ as outside -> outside
   | None -> Names.find_opt name index.names
 
+(* The directories that have a test file, with a build file or without one. *)
+let test_files index =
+  let add names project =
+    if project.kind = Workspace && Option.is_some project.test_file then
+      Names.add project.name project names
+    else names in
+  let names = List.fold_left add index.outside index.projects in
+  List.map snd (Names.bindings names)
+
 (* Only projects with a build file have a product, whose name is never empty. *)
 let outside project = project.product = ""
 

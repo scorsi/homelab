@@ -115,8 +115,12 @@ pass is not kept.
 | the build configuration that a run is given | the key, by the reference of its bytes |
 | what the test configuration hides | **no key**: a scenario whose verdict depends on it is `:by-name` |
 | the host: the network, what the directories of the `PATH` of an action hold beyond the base system, a setting of the kernel | **no key**: a scenario whose verdict depends on one is `:by-name`. The base shell and utilities are trusted, as they are for a build (BUILD-ADR-0003) |
-| what a toolchain root holds beyond its pins | **no key**, until toolchains are packages: its installer keeps it, as for a build action (TEST-ADR-0002, "Toolchains"). A change of a root is followed by a run from nothing: a store, an index of the engine and an index of passes that are new |
-| the test command, `hlab-build` and `hlab-package` | **no key, by decision**: a key is the encoding of what a run takes in, as an action key is. A tool that was wrong leaves passes that are wrong, and a run from nothing is what a doubt asks for (TEST-ADR-0001, "Consequences") |
+| what a toolchain root holds beyond its pins | **no key**, until toolchains are packages: its installer keeps it, as for a build action (TEST-ADR-0002, "Toolchains"). A change of a root is followed by [a run from nothing](../../test-cli/docs/cli.md#a-run-from-nothing) |
+| the installed `hlab-test`, `hlab-build` and `hlab-package` | **no key, by decision**: a key is the encoding of what a run takes in, as an action key is. A tool that was wrong leaves passes that are wrong, and a run from nothing is what a doubt asks for (TEST-ADR-0001, "Consequences") |
+
+**A key is as wide as its copy.** A scenario whose content names a layer is run again for any
+change of any file of that layer, a document as a source: nothing is wrong, and "only what
+changed" is then true of what was named. A scenario names what it reads, and no more.
 
 ### Reading a run
 

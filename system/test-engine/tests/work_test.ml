@@ -2,7 +2,7 @@ open Test_support
 
 let with_run f =
   temporary "work" (fun work ->
-    let handle = ok (Test_work.acquire work) in
+    let handle = ok (acquire work) in
     let run = ok (Test_work.prepare handle) in
     let path = Test_work.run_path run in
     Fun.protect ~finally:(fun () ->
@@ -68,7 +68,7 @@ let directories () =
         let run = work / "run" in
         create run;
         let before = Unix.lstat run in
-        refuses (run ^ " is not a directory") (Test_work.acquire work);
+        refuses (run ^ " is not a directory") (acquire work);
         check "entry identity changed" ((Unix.lstat run).st_ino = before.st_ino);
         verify run)))
     ["file", (fun path -> write path "keep"), (fun path -> text "keep" (read path));
@@ -84,7 +84,7 @@ let stale_directories () =
         Unix.mkdir run 0o700;
         create (run / "supervision");
         write (run / "leftover") "stale";
-        let handle = ok (Test_work.acquire work) in
+        let handle = ok (acquire work) in
         Test_work.release handle;
         check "stale run survived acquire" (absent run))))
     ["no record file", ignore;
@@ -106,7 +106,7 @@ let stale_directories () =
         Unix.mkdir run 0o700;
         write target "test-supervision 2\n";
         create (run / "supervision");
-        let handle = ok (Test_work.acquire work) in
+        let handle = ok (acquire work) in
         Test_work.release handle;
         check "non-regular record prevented removal" (absent run);
         text "test-supervision 2\n" (read target))))
@@ -130,7 +130,7 @@ let stale_directories () =
           Fun.protect ~finally:(fun () -> Unix.close release; stop child) (fun () ->
             let use_boot, use_start = identity boot (start_time (proc_stat child)) in
             write (run / "supervision") (supervision_record ~boot:use_boot ~pid:child ~start:use_start);
-            let handle = ok (Test_work.acquire work) in
+            let handle = ok (acquire work) in
             Test_work.release handle;
             check "stale run survived acquire" (absent run);
             let previous = Sys.signal Sys.sigpipe Sys.Signal_ignore in
@@ -141,6 +141,29 @@ let stale_directories () =
         let first = if boot.[0] = '0' then "1" else "0" in
         first ^ String.sub boot 1 (String.length boot - 1), start);
      "reused PID", (fun boot start -> boot, Int64.(to_string (succ (of_string start))))]
+
+let acquire_checks () =
+  test "what the caller refuses under the lock leaves the stale RUN and releases" (fun () ->
+    temporary "refused" (fun work ->
+      Unix.mkdir (work / "run") 0o700;
+      write (work / "run/leftover") "kept";
+      (match Test_work.acquire work ~check:(fun _ path -> text work path; Error ("config", "no")) with
+       | Error refusal -> check "another refusal" (refusal = ("config", "no"))
+       | Ok _ -> failwith "accepted");
+      text "kept" (read (work / "run/leftover"));
+      (* Another directory takes the name before the removal: neither is emptied. *)
+      let moved = work ^ ".moved" in
+      let replace _ _ =
+        Unix.rename work moved;
+        List.iter (fun path -> Unix.mkdir path 0o700) [work; work / "run"];
+        write (work / "run/other") "kept too";
+        Ok () in
+      Fun.protect ~finally:(fun () -> erase moved) (fun () ->
+        refuses (work ^ " changed while its lock was waited for")
+          (Result.map_error snd (Test_work.acquire work ~check:replace));
+        text "kept" (read (moved / "run/leftover"));
+        text "kept too" (read (work / "run/other")));
+      Test_work.release (ok (acquire work))))
 
 let acquire_waits () =
   test "a second acquire blocks on the directory until release" (fun () ->
@@ -155,7 +178,7 @@ let acquire_waits () =
         receive gate;
         Unix.close gate;
         let status =
-          match Test_work.acquire work with
+          match acquire work with
           | Ok second -> send notify; Test_work.release second; 0
           | Error error -> prerr_endline error; 2
         in
@@ -163,22 +186,13 @@ let acquire_waits () =
       | child ->
         Unix.close notify; Unix.close gate;
         Fun.protect ~finally:(fun () -> Unix.close ready; Unix.close start; stop child) (fun () ->
-          let first = ok (Test_work.acquire work) in
+          let first = ok (acquire work) in
           let released = ref false in
           Fun.protect ~finally:(fun () -> if not !released then Test_work.release first) (fun () ->
             send start;
-            (* On x86-64 Linux, syscall 73 is flock. Observe the blocked call instead
-               of assuming the contender was scheduled before some arbitrary sleep. *)
-            let deadline = Unix.gettimeofday () +. 10. in
-            let rec wait_for_flock () =
-              let readable, _, _ = Unix.select [ready] [] [] 0.01 in
-              check "contender returned before release" (readable = []);
-              let syscall = read (Printf.sprintf "/proc/%d/syscall" child) in
-              if not (String.starts_with ~prefix:"73 " syscall) then (
-                check "contender never entered flock" (Unix.gettimeofday () < deadline);
-                wait_for_flock ())
-            in
-            wait_for_flock ();
+            wait_for_flock child;
+            let readable, _, _ = Unix.select [ready] [] [] 0. in
+            check "contender returned before release" (readable = []);
             Test_work.release first;
             released := true;
             receive ready;
@@ -187,5 +201,6 @@ let acquire_waits () =
 let () =
   directories ();
   stale_directories ();
+  acquire_checks ();
   acquire_waits ();
   finish ()

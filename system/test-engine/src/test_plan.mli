@@ -31,14 +31,13 @@ type runner = {
   module_path : string -> string;  (** the path, under the inputs, of a namespace's source *)
 }
 
-(** The paths and the values of a request: every one is an option of the command. Planning
+(** The paths of a request: the workspace, and what the lines of the configuration name. Planning
     passes them on, unchanged, to the two programs, but [configuration], which it only names
     in a diagnostic. *)
 type request = {
   configuration : string;
       (** the configuration of the test command: named by a [config] diagnostic, never read *)
   workspace : string;
-  revision : string;
   hlab_build : string;
   build_config : string;
   hlab_package : string;
@@ -46,9 +45,11 @@ type request = {
   store : string;
   index : string;  (** the engine's action index: never opened here *)
   scratch : string;
-  trace : string;
   work : string;  (** [WORK], which the command holds *)
 }
+
+(** The execution trace that the two programs are given: [WORK/trace]. *)
+val trace : request -> string
 
 (** {1 What planning gives} *)
 
@@ -85,8 +86,9 @@ type planned = {
   key : Test_key.t option;
 }
 
-(** [plan ~runner ~capabilities index request labels] plans the scenarios of the labels: the
-    steps P2 to P7 of the reference. [capabilities] is the host capabilities that the
+(** [plan ~runner ~capabilities ~work index request labels] plans the scenarios of the labels: the
+    steps P2 to P7 of the reference. Without a label it plans every scenario [With_workspace] of
+    every test file, and writes the line [by-name LABEL] of each other one. [capabilities] is the host capabilities that the
     configuration states, each present or absent. The runs are in the order in which they are
     made: the scenarios in bytewise order of labels, the tests of each in its order.
 
@@ -104,10 +106,16 @@ type planned = {
 val plan :
   runner:runner ->
   capabilities:(string * bool) list ->
+  work:Test_work.t ->
   Test_projects.t ->
   request ->
   string list ->
   (planned list, Test_projects.diagnostic) result
+
+(** [remove_directory work name] removes the directory [name] of a work directory, with what it
+    holds, when there is one: no link is followed. The error, of the code [system], is a call that
+    failed, or an entry that is no directory. *)
+val remove_directory : Test_work.t -> string -> (unit, Test_projects.diagnostic) result
 
 (** {1 Materialization} *)
 

@@ -902,7 +902,7 @@ let fields ?(modules = []) ~deadline_ms ~memory_bytes () =
 
 let supervised ~modules ~deadline_ms ~memory_bytes setup inspect =
   temporary "supervised" (fun work_path ->
-    let work = ok (Test_work.acquire work_path) in
+    let work = ok (Result.map_error snd (Test_work.acquire ~check:(fun _ _ -> Ok ()) work_path)) in
     Fun.protect ~finally:(fun () -> ignore (ok (Test_work.remove work)); Test_work.release work)
       (fun () ->
         let run_dir = ok (Test_work.prepare work) in

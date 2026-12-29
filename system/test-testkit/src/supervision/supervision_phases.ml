@@ -239,6 +239,7 @@ let removal tools ~trace calls ~work record tree =
     if closed then begin
       answer walk (open_ Directory_to_read path) (Failed "EACCES");
       ignore (open_ Directory_by_path path);
+      (* [paths] gives no path to one that names its entry: it is by the descriptor. *)
       argument walk (take walk "fchmodat" (Some path)) 2 0o700;
       take_ "close" path
     end;

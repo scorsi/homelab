@@ -27,16 +27,34 @@ let refuse code message =
    with Sys_error _ -> ());
   match code with "usage" | "config" -> 2 | _ -> 1
 
+(* The working directory, when it is the root of a workspace: one that holds a layer. *)
+let workspace () =
+  match Unix.getcwd () with
+  | "/" -> Error ("usage", "the working directory is /, which is no workspace")
+  | root ->
+      let rec look = function
+        | [] ->
+            Error ("usage", Printf.sprintf
+                     "the working directory %s is no workspace: it holds no layer" root)
+        | layer :: rest ->
+            let path = Filename.concat root layer in
+            match Unix.lstat path with
+            | {st_kind = Unix.S_DIR; _} -> Ok root
+            | _ | exception Unix.Unix_error (Unix.ENOENT, _, _) -> look rest
+            | exception Unix.Unix_error (code, _, _) ->
+                Error ("system", path ^ ": " ^ Unix.error_message code) in
+      look Test_projects.layers
+
 let run arguments =
-  match Arguments.parse arguments with
-  | Error message -> refuse "usage" message
-  | Ok ({config; request; places; labels} as given) ->
-      match Configuration.read config with
-      | Error message -> refuse "config" message
-      | Ok configuration ->
-          match Arguments.check_places given with
-          | Error message -> refuse "usage" message
-          | Ok () -> Test_request.run ~runner configuration request places labels
+  let ( let* ) result next = match result with
+    | Ok value -> next value
+    | Error (code, message) -> refuse code message in
+  let as_ code = Result.map_error (fun message -> code, message) in
+  let* {Arguments.config; labels} = as_ "usage" (Arguments.parse arguments) in
+  let* workspace = workspace () in
+  let* configuration = as_ "config" (Configuration.read config) in
+  let* _ = Test_configuration.check configuration ~workspace in
+  Test_request.run ~runner configuration ~workspace labels
 
 let () =
   (* An ignored one, inherited from the caller, would make every wait fail. *)

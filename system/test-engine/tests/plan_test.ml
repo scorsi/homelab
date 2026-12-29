@@ -159,6 +159,10 @@ type fixture = {
 let scenario_file f project = f.request.workspace / "system" / project / "test.sexp"
 let source f project = f.request.workspace / "system" / project / "tests/modules/cases.sexp"
 let work f = f.request.work
+
+let with_work f use =
+  let work = ok (acquire f.request.work) in
+  Fun.protect ~finally:(fun () -> Test_work.release work) (fun () -> use work)
 let log f = f.control / "calls"
 
 let build_file project product =
@@ -191,10 +195,9 @@ let setup directory =
   write (control / "calls") "";
   let request : Plan.request = {
     configuration = directory / "test config"; workspace; hlab_build; hlab_package;
-    revision = String.make 40 'a';
     build_config = directory / "build config"; package_config = directory / "package config";
     store = directory / "store"; index = directory / "engine index";
-    scratch = directory / "engine scratch"; trace = directory / "engine trace";
+    scratch = directory / "engine scratch";
     work = directory / "work";
   } in
   {directory; request; control; core; testing}
@@ -243,15 +246,15 @@ let commands f expected =
 let build f project report labels =
   let r = f.request in
   [r.hlab_build; "artifacts"; "--config"; r.build_config; "--workspace"; r.workspace;
-   "--store"; r.store; "--index"; r.index; "--scratch"; r.scratch; "--trace"; r.trace;
+   "--store"; r.store; "--index"; r.index; "--scratch"; r.scratch; "--trace"; Plan.trace r;
    "--system-consumer"; project; "--emit"; r.work / "requests" / report] @ labels
 
 let candidate f platform labels =
   let r = f.request in
   [r.hlab_package; "candidate"; "--config"; r.package_config; "--workspace"; r.workspace;
-   "--revision"; r.revision; "--platform"; platform; "--hlab-build"; r.hlab_build;
+   "--revision"; "workspace"; "--platform"; platform; "--hlab-build"; r.hlab_build;
    "--build-config"; r.build_config; "--store"; r.store; "--index"; r.index;
-   "--scratch"; r.scratch; "--trace"; r.trace; "--work"; r.work / "package"] @ labels
+   "--scratch"; r.scratch; "--trace"; Plan.trace r; "--work"; r.work / "package"] @ labels
 
 let install f ref_ root =
   [f.request.hlab_package; "install"; "--store"; f.request.store;
@@ -328,7 +331,8 @@ let index ?(memory = 128_000_000.) ?(depth = 10_000) ?(time = 60_000.) f =
 
 let plan ?memory ?depth ?time ?(runner_side = runner ())
     ?(capabilities = ["linux-process", true]) f labels =
-  Plan.plan ~runner:runner_side ~capabilities (index ?memory ?depth ?time f) f.request labels
+  with_work f (fun work ->
+    Plan.plan ~runner:runner_side ~capabilities ~work (index ?memory ?depth ?time f) f.request labels)
 
 let planned = function Ok plan -> plan | Error d -> failwith (P.render d)
 
@@ -952,7 +956,7 @@ let store f run =
     run store)
 
 let with_run f use =
-  let work = ok (Test_work.acquire (work f)) in
+  let work = ok (acquire (work f)) in
   let run = ok (Test_work.prepare work) in
   (* If an assertion raises, leave the tree for diagnosis. *)
   use run;
@@ -1363,7 +1367,9 @@ let reject_request_read ?project_index ?(labels = ["omega:later"]) ?(before_engi
     match project_index with
     | None -> plan f labels
     | Some index ->
-      Plan.plan ~runner:(runner ()) ~capabilities:["linux-process", true] index f.request labels) in
+      with_work f (fun work ->
+        Plan.plan ~runner:(runner ()) ~capabilities:["linux-process", true] ~work index f.request
+          labels)) in
   refusal expected result;
   if before_engine || read (log f) = "" then begin
     commands f [];
@@ -1380,31 +1386,6 @@ let workspace_refusals () =
   let copy ?(entries = ["system"]) f =
     ignore (request_fixture f [workspace_content "checkout" ~entries]) in
   let refused f message = later_error f ({|environment "box": content 1: |} ^ message) in
-  with_fixture "workspace refuses a trace symlink into it before publishing any blob" (fun f ->
-    copy f;
-    let trace_directory = f.request.workspace / "local-traces" in
-    mkdir trace_directory;
-    let trace = trace_directory / "selected.trace" in
-    write trace "existing trace\n";
-    Unix.symlink trace f.request.trace;
-    Store.create f.request.store ~layout_version:1l ~algorithm:"b3" ~encoding:"none";
-    let published () =
-      listing (f.request.store / "objects/blob") "." |> List.filter (fun (_, _, bytes) ->
-        Option.is_some bytes) |> List.length in
-    check "the fixture store already holds blobs" (published () = 0);
-    script f [normal_report "omega"];
-    let result, output, errors = capture f (fun () -> plan f ["omega:later"]) in
-    let diagnosis = match result with
-      | Ok _ -> "accepted\n"
-      | Error diagnostic -> P.render diagnostic in
-    text
-      (later_error f ("the workspace holds --trace " ^ trace_directory ^ ", which a copy would take")
-       ^ "published blobs: 0\n")
-      (diagnosis ^ Printf.sprintf "published blobs: %d\n" (published ()));
-    text "" output;
-    text "" errors;
-    commands f [];
-    no_run f);
   with_fixture "workspace refuses the first special entry at the first asking scenario" (fun f ->
     copy f;
     let copy = workspace_content "checkout" ~entries:["a"] in
@@ -1439,33 +1420,6 @@ let workspace_refusals () =
     store f (fun _ ->
       reject_request_read f
         (refused f ("the workspace holds " ^ name ^ ", which is no path of an environment"))));
-  List.iter (fun (option, primary) ->
-    with_fixture ("workspace refuses contained --" ^ option) (fun f ->
-      copy f;
-      let ws = f.request.workspace in
-      let at option = ws / ("local-" ^ option) in
-      let index = if primary <= 1 then at "index" else f.request.index in
-      let scratch = if primary <= 2 then at "scratch" else f.request.scratch in
-      let trace = at "traces" / "request.trace" in
-      let store_path = if primary = 0 then at "store" else f.request.store in
-      mkdir (at "traces");
-      if primary <= 1 then mkdir index;
-      if primary <= 2 then mkdir scratch;
-      let f = {f with request = {f.request with store = store_path; index; scratch; trace}} in
-      let path = List.assoc option ["store", store_path; "index", index; "scratch", scratch;
-                                    "trace", at "traces"] in
-      store f (fun _ ->
-        reject_request_read f (later_error f ("the workspace holds --" ^ option ^ " " ^ path ^
-          ", which a copy would take")))))
-    ["store", 0; "index", 1; "scratch", 2; "trace", 3];
-  with_fixture "workspace containment follows links and includes the workspace itself" (fun f ->
-    copy f;
-    let alias = f.directory / "workspace alias" in
-    Unix.symlink f.request.workspace alias;
-    let f = {f with request = {f.request with workspace = alias; trace = f.request.workspace / "trace"}} in
-    store f (fun _ ->
-      reject_request_read f (later_error f
-        ("the workspace holds --trace " ^ Filename.dirname f.request.trace ^ ", which a copy would take"))));
   with_fixture "workspace directory read failure names its path" (fun f ->
     copy f ~entries:["a-unreadable"];
     let path = f.request.workspace / "a-unreadable" in

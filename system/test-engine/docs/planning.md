@@ -34,12 +34,10 @@ with the library of the runner that it asks the engine to build.
 
 ## Sequence
 
-For a request that names scenarios by label:
-
 | # | Step | Refusals |
 |---|---|---|
 | P1 | Build the [index of projects](test-files.md#projects-and-the-index). | `index` |
-| P2 | For each label, in bytewise order: find its project and its test file, [evaluate](test-files.md#test-file) the file, once for the request, check its scenarios, find the scenario. | `test`, `evaluation-…` |
+| P2 | **With labels**: for each label, in bytewise order: find its project and its test file, [evaluate](test-files.md#test-file) the file, once for the request, check its scenarios, find the scenario. **Without a label**: [evaluate every test file](#a-request-without-a-label) of the index, check its scenarios, and take those that are `:asked :with-workspace`. | `test`, `evaluation-…` |
 | P3 | For each scenario asked: check its backend and the statement of its host capability. | `test`, `config` |
 | P4 | [Load the namespace](#loading-a-scenario-namespace) of every scenario asked; then check each scenario; then check that every test is held. | `evaluation-…`, `test` |
 | P5 | For each project that has a scenario asked: [ask the build engine](#asking-the-build-engine) for its labels, and check what it reports. | `build`, `test` |
@@ -64,6 +62,25 @@ with `FILE:LINE:COLUMN: `, `FILE` being the absolute path of the file.
 | no project of the workspace has the name, and no directory with a test file | `unknown project PROJECT in LABEL` |
 | the project has no test file | `project PROJECT has no test file` |
 | the test file defines no such scenario | `unknown scenario LABEL` |
+
+A label names a scenario whatever its `:asked`: a scenario `:by-name` is asked so, and so
+alone.
+
+### A request without a label
+
+- **Every test file of the index is evaluated**, in bytewise order of the names of their
+  directories, each once, and the scenarios of each are
+  [checked](test-files.md#checks): a `defscenario` that is refused in any test file of the
+  workspace, one without `:asked` for one, refuses the request, located.
+- **The scenarios asked are those that are `:asked :with-workspace`**, of every test file. The
+  command writes [one line for each other scenario](../../test-cli/docs/cli.md#the-scenarios-left-out),
+  and nothing more is done for one: its namespace is not loaded, its labels are not asked of
+  the engine, and [check 8](#loading-a-scenario-namespace) still counts it as a scenario that
+  holds its tests.
+- **A workspace without any scenario to ask** is refused, unlocated:
+  `error test the workspace holds no scenario that is asked with the workspace`.
+- No list of scenarios is kept beside the test files: a scenario is asked because its
+  declaration says so (TEST-ADR-0002, "Rejected alternatives").
 
 ### Backend and capability
 
@@ -174,10 +191,13 @@ HLAB-BUILD artifacts --config BUILD-CONFIG --workspace WORKSPACE --store STORE -
   exports alone, and `REPORT` is `WORK/requests/NAME.report`. Such a directory is taken with
   the projects, in the order of names. "Project", in what follows, is the directory of a
   test file, with or without a build file.
-- The arguments are exactly these, in this order, the values being those of the options of the
-  [request](../../test-cli/docs/cli.md#command-line), unchanged. `WORK` alone is not the value
-  as given: it is the path that the work directory [resolved
-  to](../../test-cli/docs/cli.md#a-request) when it was taken, here and for `hlab-package`.
+- The arguments are exactly these, in this order. `HLAB-BUILD`, `BUILD-CONFIG`, `STORE`,
+  `INDEX` and `SCRATCH` are the values of [the lines of the
+  configuration](../../test-cli/docs/cli.md#the-nine-lines), unchanged; `WORKSPACE` is [the
+  working directory](../../test-cli/docs/cli.md#the-workspace); `TRACE` is `WORK/trace`.
+  `WORK` is not the value of its line as given: it is the path that the work directory
+  [resolved to](../../test-cli/docs/cli.md#a-request) when it was taken, here and for
+  `hlab-package`.
 - The `LABEL`s are, each once and in bytewise order: the `:runner` of each scenario asked of the
   project, and the `:target` of each content of their environments.
 - `REPORT` is `WORK/requests/PROJECT.report`. The command removes `WORK/requests`, with what it
@@ -292,7 +312,7 @@ packages and a platform among the roots of the scenarios asked, in bytewise orde
 platform, then of the labels, the command runs:
 
 ```
-HLAB-PACKAGE candidate --config PACKAGE-CONFIG --workspace WORKSPACE --revision REVISION
+HLAB-PACKAGE candidate --config PACKAGE-CONFIG --workspace WORKSPACE --revision workspace
              --platform PLATFORM --hlab-build HLAB-BUILD --build-config BUILD-CONFIG
              --store STORE --index INDEX --scratch SCRATCH --trace TRACE --work WORK/package
              LABEL...
@@ -307,8 +327,11 @@ HLAB-PACKAGE candidate --config PACKAGE-CONFIG --workspace WORKSPACE --revision 
 - The candidate of the pair is the reference of the `candidate` line; its **package nodes** are
   the references of the `package` lines, in their order, which is the bytewise order of their
   labels.
-- The revision is that of the request: whoever asks answers for it, as for [any
-  candidate](../../package-manager/docs/candidates.md#the-source-revision).
+- **The revision is the word `workspace`**, which the command states itself (TEST-ADR-0002,
+  "Contents"): the candidate is prepared from the workspace as it is, which may be no
+  revision. It is [the word of a candidate that is never
+  delivered](../../package-manager/docs/candidates.md#the-source-revision). A request states
+  no revision, and the word is in no key: a key holds the package nodes, which hold none.
 
 Refusals, code `package`, by the first case that applies:
 
@@ -376,25 +399,43 @@ given the same inputs and has no key.
   a file that is not executable has the mode `0644`, an executable one `0755`, a file of bytes
   `0644`. **What `hlab-package` installed keeps the modes that it gave**, directories and
   files: "as installed", in the table.
-- <a id="the-host-paths"></a>**The host paths** are, each resolved with its symbolic links followed, and in bytewise order
-  without repetition: the workspace, the store, the engine's index, the index of passes, the
-  scratch directory, the work directory, the output directory, the directory of the trace, and
-  each `hidden-path` of the configuration. **The roots of the toolchains are not among them**:
-  the command does not know them, and hides them only if a `hidden-path` says so. They are
-  resolved once for a request, when planning has ended and the index of passes is open, before
-  the first run. A path that does not exist then, or that leads through something that is no
-  directory, is left out: there is nothing to hide. Another failure to resolve one is
-  `error system PATH: ` and the system's message. **One
-  that leads to `/` is [refused](../../test-cli/docs/cli.md#errors-and-exit-status)**: no file
-  of host paths can hold the root. The paths are resolved and looked at one at a time, in the
-  order of the list: the first at fault is reported, whichever of the two its fault is. They
-  depend on where the request runs: they are an input of the run and **no part of its key**. A
-  list whose file would be longer than the
-  [format](../../test-runner/docs/formats.md#host-paths) allows ends the request before any
-  run: `error config FILE: the host paths are longer than 1048576 bytes`, `FILE` being the
-  configuration. **The request owes `materialize` a list that the format takes**: absolute
-  paths of the format, in strictly ascending order, within that bound. It checks them once,
-  when it resolves them; `materialize` checks nothing of them.
+- <a id="the-host-paths"></a>**The host paths** are, each resolved with its symbolic links
+  followed, and in bytewise order without repetition:
+
+  | Path | From |
+  |---|---|
+  | the workspace | the working directory of the command |
+  | the store, the engine's index, the index of passes, the scratch directory | the lines `store`, `index`, `passes`, `scratch` |
+  | the work directory, which holds the output and the trace | the line `work` |
+  | each path to hide | the lines `hidden-path` |
+
+  - **These are the paths of the request and those that the configuration states as paths to
+    hide** (TEST-ADR-0001, "Host paths", "Configuration"): what a request writes or reads
+    for itself, and what the host's file names for the purpose. **No other path that the
+    file states is hidden by the command itself**; but [a configuration is refused unless its
+    own `hidden-path` lines cover its file, the two files of `build-config` and of
+    `package-config`, and the directories of its two
+    executables](../../test-cli/docs/cli.md#a-configuration-hides-its-own-files). So those
+    are always among the host paths, by a line that states them. The external projects of the
+    index are not: they are seen where the host has them, read-only, as the rest of the host.
+  - **The roots of the toolchains are not among them** (TEST-ADR-0002, "Toolchains"): the
+    command does not know them, and hides them only if a `hidden-path` says so.
+  - **The bytes of the build configuration that a run is given are the placed ones**, which
+    its key holds; the host's file is another path, which no content gives a scenario.
+  - They are resolved once for a request, when planning has ended and before the first run. A
+    path that does not exist then, or that leads through something that is no directory, is
+    left out: there is nothing to hide. Another failure to resolve one is
+    `error system PATH: ` and the system's message. **One that leads to `/` is
+    [refused](../../test-cli/docs/cli.md#errors-and-exit-status)**: no file of host paths can
+    hold the root. The paths are resolved and looked at one at a time, in the order of the
+    table: the first at fault is reported, whichever of the two its fault is.
+  - They depend on where the request runs: they are an input of the run and **no part of its
+    key**. A list whose file would be longer than the
+    [format](../../test-runner/docs/formats.md#host-paths) allows ends the request before any
+    run: `error config FILE: the host paths are longer than 1048576 bytes`, `FILE` being the
+    configuration. **The request owes `materialize` a list that the format takes**: absolute
+    paths of the format, in strictly ascending order, within that bound. It checks them once,
+    when it resolves them; `materialize` checks nothing of them.
 
 ### What the request gives
 
@@ -429,12 +470,8 @@ on a workspace (TEST-ADR-0002, "Contents").
     and never waited for. **The call is the copy's own**: it does not ask `RESOLVE_NO_XDEV`,
     which [a removal](runs.md#links-and-replaced-entries) asks and keeps.
   - <a id="the-root-that-is-read"></a>**The root is one directory for the whole request**: the
-    workspace is resolved once, with its links followed, and [what a copy would
-    take](#what-a-copy-would-take) is looked for against that path. The path is then opened as
-    a directory alone, its last component not followed, and must be the directory that was
-    there before that refusal was looked for, by its device and its file number: otherwise
-    `error system WORKSPACE: changed while the workspace was read`, before any name is looked
-    up. Every content of the request is read from it.
+    workspace is opened once, as a directory alone, its last component not followed, and every
+    content of the request is read from it.
   - a project is reached by the two components that the index has for it, `LAYER` then
     `NAME`; an entry of the root by its one name; a fixture by the components of the directory
     of its test file, then `fixtures`, then its name;
@@ -467,28 +504,6 @@ on a workspace (TEST-ADR-0002, "Contents").
   made again when one of them changes.
 - For [check 3](#checks), a copy holds the path of each of its files and nothing else: another
   content may place a file inside its directory, at a path that the copy does not hold.
-- <a id="what-a-copy-would-take"></a>**Before any name is looked up**, one refusal, of the code
-  `test`, for the whole request: `--store`, `--index`, `--scratch` or the directory of
-  `--trace` is the workspace or lies inside it, in that order. It is located at the
-  `defscenario` of the first scenario asked that has a copy or [the
-  toolchains](#the-toolchains-of-the-workspace), in bytewise order of labels, and its text after
-  `scenario NAME: ` is `the workspace holds --NAME PATH, which a copy would take`, whatever
-  the contents name. `PATH` is the path that the option resolved to, the directory of the trace
-  for `--trace`.
-  - **For `--trace`, two directories are looked at**, in this order: the one that the file is
-    named in, and the one of the file that it resolves to, since the file of the trace may
-    be a link, which the engine follows. When it resolves to the workspace itself, `PATH` is
-    the workspace.
-  - **It is on resolved paths, of what exists**: an index or a scratch root that is not
-    there yet is resolved by the longest part of its path that exists, with the rest after it.
-    **A symbolic link that leads to nothing yet is followed to where it leads**, since what
-    is written at its name appears there, and a `..` after a part that does not exist takes
-    that part away.
-  - **A scratch root that holds the workspace is not refused here**: a copy takes nothing of it.
-    It is the engine's refusal alone, in the engine's words, of the code `build`, and comes
-    after the copy.
-  - It comes before the engine because the engine refuses a store or a scratch root inside its
-    workspace in its own words.
 - Refusals, of the code `test`, located at the `defscenario`, `SCENARIO`. The scenarios are
   taken in bytewise order of their labels, their environments in bytewise order of names,
   the contents of one in their order, `N` counting them from 1; in a content, `:projects`,
@@ -529,7 +544,10 @@ on a workspace (TEST-ADR-0002, "Contents").
     the directory of a test file, that planning found and that is gone when it is copied.
   - A name is looked up without following a link. A failure of a look, or of a listing, for
     another reason than an entry that is not there is `error system PATH: ` and the system's
-    message, `PATH` under the root of the workspace as the request gave it.
+    message, `PATH` under the root as `getcwd` gave it.
+  - **That the directories of a host lie outside the workspace is checked [before the
+    request](../../test-cli/docs/cli.md#the-paths-of-a-request)**: no copy can take a store,
+    an index or a scratch directory.
   - **A file that cannot be read is `error system PATH: ` and the system's message.** Another
     failure of the system while the workspace is read is the same line.
   - <a id="the-file-that-the-store-is-given"></a>**The command reads each file itself, into
@@ -583,9 +601,9 @@ on a workspace (TEST-ADR-0002, "Contents").
 
 **The build configuration**, `:request :build-config`:
 
-- It is the bytes of the file that `--build-config` names, read once for a request, at P5, and
-  written as they were read. A failure to read it is `error system PATH: ` and the system's
-  message.
+- It is the bytes of the file that the line `build-config` names, read once for a request, at
+  P5, and written as they were read. A failure to read it is `error system PATH: ` and the
+  system's message.
 - **Its bytes are in the key of a run that is given it**, by their reference
   (`Store.hash_bytes`): an input of [the third kind](reuse.md#the-key-of-a-run). Nothing is
   put in the store for them. A run that is given the configuration is made again when one line
@@ -681,6 +699,38 @@ M0007 (`M0007 n`) or a line of the Verification of TEST-ADR-0001 (`ADR-1`) or TE
   request with their error and leave no run directory (`ADR-1` "corruption is an error");
 - the host paths of a run are those of the list, resolved, and a path that does not exist is
   left out (`M0007 2`);
+- a request without a label evaluates every test file, asks the scenarios `:with-workspace`
+  and no other, loads no namespace and asks the engine for no label of a scenario `:by-name`,
+  and is refused where a test file of the workspace has a scenario that a check refuses
+  (`M0017 1`, `M0017 3`, `M0017 7`);
+- a copy holds the files of what its content names and no other, on a tree that the test
+  makes and throws away: with a sentinel file planted beside what is named, in a directory of
+  the root that nothing names and in a project that is not named, the run directory holds no
+  sentinel, the store holds no blob of one, the key is the key without them, and a trace of
+  the command between the first and the last call of the copy shows no call on a path that is
+  not under what is named or on the way to it (`M0017 12`, `M0017 13`);
+- **a link that is there when the request starts**, at each place where planning does not
+  meet it before the copy: an entry of the root that is named, `fixtures`, a fixture, an
+  entry below what is named, each a link to a tree that holds a sentinel; and `fixtures` as a
+  regular file. Each is refused by its row, with its text, and no sentinel is opened;
+- **a component that is replaced after planning found it**: `LAYER`, the directory of a
+  project and the directory of a test file are met by the index and by the evaluation of
+  the test file before any copy, so the test replaces each by a link, and removes each,
+  between the reading of the test file and the first call of the copy: on the function that
+  reads the workspace, given an index that was built before, and through the command under a
+  tracer that stops it there. Rows 2, 4 and 8, and no sentinel is opened;
+- **an entry that is replaced between its first look and its opening**, by a tracer that
+  stops the command between the two: a directory by a link, a file by a pipe and by a
+  device. The opening or the second look fails, `error system`, nothing is read of what was
+  put there, and the command does not wait on the pipe;
+- a mount under what is named is entered and copied, while a removal still refuses one;
+- each row of the refusals of a copy, located at its `defscenario`, in the order of the two
+  tables: a name of an empty `fixtures` is row 7, and a fixture that is an empty directory is
+  no refusal;
+- an edit of one file of a named project, of a named entry and of a named fixture changes the
+  keys of the runs whose content names it, and of no other run (`M0017 4`, `M0017 12`);
+- the candidate of a root is asked with `--revision workspace`, in a workspace with changes
+  that are not committed as in one without;
 - with two scenarios of one project asked, of which the second names a label that the engine
   refuses, the refusal is located at the second `defscenario`, after the engine's own
   diagnostic (`ADR-2` "refused, located").

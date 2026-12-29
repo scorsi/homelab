@@ -26,6 +26,9 @@ let invalid_argument run =
   | exception Invalid_argument _ -> ()
   | _ -> failwith "expected Invalid_argument"
 
+(* A work directory taken by a caller that has nothing to check; the text of a refusal. *)
+let acquire work = Result.map_error snd (Test_work.acquire ~check:(fun _ _ -> Ok ()) work)
+
 let read path = In_channel.with_open_bin path In_channel.input_all
 let write path contents = Out_channel.with_open_bin path (fun out -> output_string out contents)
 let ( / ) = Filename.concat
@@ -128,6 +131,18 @@ let stop pid =
     (try Unix.kill pid Sys.sigkill with Unix.Unix_error (Unix.ESRCH, _, _) -> ());
     ignore (Unix.waitpid [] pid)
   | _ -> ()
+
+(* On x86-64 Linux, syscall 73 is flock. Observe the blocked call instead of assuming that the
+   process was scheduled before some arbitrary sleep. *)
+let wait_for_flock pid =
+  let deadline = Unix.gettimeofday () +. 10. in
+  let rec look () =
+    if not (String.starts_with ~prefix:"73 " (read (Printf.sprintf "/proc/%d/syscall" pid))) then begin
+      check "the process never entered flock" (Unix.gettimeofday () < deadline);
+      Unix.sleepf 0.01;
+      look ()
+    end in
+  look ()
 
 let outcome expected_class expected_reason (result : Test_run.result) =
   let class_name : Test_run.class_ -> string = function

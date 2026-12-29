@@ -52,6 +52,9 @@ type limits = { time_ms : float; memory_bytes : float; max_depth : int }
 
 type kind = Workspace | External
 
+(** The names of the directories of the root that hold projects, the lowest layer first. *)
+val layers : string list
+
 (** A project of the index. [where] is its directory as the index names it, [directory] its
     absolute path, and [test_file] the absolute path of its [test.sexp], for a workspace
     project that has one. *)
@@ -89,6 +92,9 @@ val limits : t -> limits
     no name, and [system] as its layer: a file of the system (HOMELAB-ADR-0010). *)
 val projects : t -> project list
 val project : t -> string -> project option
+
+(** What holds a test file, project or not, in bytewise order of names. *)
+val test_files : t -> project list
 
 (** {1 Files and sources} *)
 

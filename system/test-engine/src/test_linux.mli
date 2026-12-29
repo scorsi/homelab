@@ -162,9 +162,9 @@ val mode_at : Unix.file_descr -> string -> int
     number. *)
 val look_at : Unix.file_descr -> string -> int * int * int
 
-(** [chmod_at directory name mode] sets the permission bits of an entry that is not a symbolic
-    link ([fchmodat]). *)
-val chmod_at : Unix.file_descr -> string -> int -> unit
+(** [chmod_opened opened mode] sets the permission bits of what {!open_directory_path_at} opened,
+    whatever is at its name now ([fchmodat] of its entry under [/proc/self/fd]). *)
+val chmod_opened : Unix.file_descr -> int -> unit
 
 (** [make_directory_at directory name mode] ([mkdirat]). *)
 val make_directory_at : Unix.file_descr -> string -> int -> unit

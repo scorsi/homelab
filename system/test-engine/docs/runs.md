@@ -76,7 +76,13 @@ Three rules hold for every call of every process:
    another holds it. There is no lock file.
 4. The path is resolved again, and the result looked at: it must still be `WORK`, and `WORK`
    the directory that was opened, by its device and its file number.
-5. A [stale run directory](#stale-run-directories) is removed.
+5. <a id="the-callers-check"></a>**The caller's check is made**: `acquire` is given a
+   function of `WORK`, and calls it here, with the lock held and nothing removed; and once more, with step 4, when step 6
+   has waited for a supervisor, before it removes anything. The
+   test command gives [its second look](../../test-cli/docs/cli.md#the-work-directory) at the
+   paths of the request and at what the directory holds; a caller that has nothing to check
+   gives a function that accepts.
+6. A [stale run directory](#stale-run-directories) is removed.
 
 Refusals, in this order. Each is the error of `acquire`; nothing was created.
 
@@ -88,6 +94,7 @@ Refusals, in this order. Each is the error of `acquire`; nothing was created.
 | the lock cannot be taken | `command: flock WORK: MESSAGE` |
 | at step 4, the path no longer resolves, resolves to another path, or `WORK` is absent, is not a directory or is another directory | `WORK changed while its lock was waited for` |
 | at step 4, a call fails for another reason | `command: realpath PATH: MESSAGE`, `command: fstat WORK: MESSAGE` or `command: newfstatat WORK: MESSAGE` |
+| the caller's check refuses | what the check gave: its code and its text. **The lock is released, the directory is closed, and nothing was removed** |
 | the stale run directory cannot be removed | the text of [removal](#removal) |
 
 - "No longer resolves" is the failure of `realpath` with "No such file or directory" or "Not a
@@ -100,7 +107,7 @@ Refusals, in this order. Each is the error of `acquire`; nothing was created.
 - The library owns `WORK/run` and nothing else of `WORK`. It never looks at another entry.
   **It removes whatever directory is at `WORK/run`**, and cannot tell one that it did not make:
   the caller gives a directory that is its own. The test command [refuses one that is
-  not](../../test-cli/docs/cli.md#the-work-directory-is-the-commands-alone) before it calls
+  not](../../test-cli/docs/cli.md#the-work-directory) before it calls
   `acquire`.
 - `release` raises `Invalid_argument` while the work directory has a run directory that
   `prepare` made, in whole or in part, and `remove` did not remove.
@@ -791,7 +798,8 @@ In step 4:
 - **A directory is opened, then given the mode `0700`** through its descriptor (`fchmod`), so
   that a program cannot leave one that its own user cannot empty. A directory that cannot be
   opened for lack of permission is opened first with `O_PATH`, which needs none and refuses a
-  mount and a link as above, then given the mode by its name (`fchmodat`), then opened again.
+  mount and a link as above, then given the mode through that descriptor (`fchmodat` of its
+  entry under `/proc/self/fd`), so that what took its name since is not changed, then opened again.
 - The depth of the tree is not bounded, and the removal holds a bounded number of descriptors
   open whatever the depth: the 32 deepest directories of the path that it is on, and `RUN`,
   with one more for the instant in which a directory is opened before the farthest is closed.

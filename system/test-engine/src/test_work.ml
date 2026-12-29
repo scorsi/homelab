@@ -210,7 +210,7 @@ let directory_kind = 0o040000
 
 (* Opens a directory and gives it the mode 0700, through its descriptor. One that its own user may
    not open is first given that mode by its name, once it was opened without a permission: that
-   refuses a link and a mount, which would be changed otherwise. [path ()] is its path. *)
+   refuses a link and a mount, and what was opened is what is changed. [path ()] is its path. *)
 let open_private parent name path =
   let on name call = attempt ~path name call in
   let open_it () = Test_linux.open_directory_at parent name in
@@ -219,8 +219,8 @@ let open_private parent name path =
         try Some (open_it ()) with Unix.Unix_error (Unix.EACCES, _, _) -> None) with
     | Some directory -> directory
     | None ->
-        using (on "openat2" (fun () -> Test_linux.open_directory_path_at parent name)) (fun _ ->
-            on "fchmodat" (fun () -> Test_linux.chmod_at parent name 0o700));
+        using (on "openat2" (fun () -> Test_linux.open_directory_path_at parent name))
+          (fun found -> on "fchmodat" (fun () -> Test_linux.chmod_opened found 0o700));
         on "openat2" open_it in
   try on "fchmod" (fun () -> Unix.fchmod directory 0o700); directory
   with failure -> close_quietly directory; raise failure
@@ -305,7 +305,8 @@ let empty top top_path =
 
 let run_name = "run"
 
-let remove_from work =
+(* [again ()] is called once the wait for a supervisor is over, before anything is removed. *)
+let remove_from ?(again = ignore) work =
   let path = work.path / run_name in
   match attempt_on path "newfstatat" (fun () ->
       try Some (Test_linux.mode_at work.directory run_name)
@@ -314,7 +315,7 @@ let remove_from work =
   | Some mode when kind mode <> directory_kind -> raise (Failed (path ^ " is not a directory"))
   | Some _ ->
       let top = open_private work.directory run_name (fun () -> path) in
-      (try wait_for_stale top ~run_path:path with failure -> close_quietly top; raise failure);
+      (try wait_for_stale top ~run_path:path; again () with failure -> close_quietly top; raise failure);
       empty top path;
       attempt_on path "unlinkat" (fun () ->
           Test_linux.unlink_at work.directory run_name ~directory:true)
@@ -333,21 +334,39 @@ let is_unchanged given path directory =
   | Some found -> (found.st_dev, found.st_ino) = opened
   | None -> false
 
-let acquire given =
-  guard (fun () ->
-      if Filename.is_relative given || String.contains given '\000' then
-        raise (Failed (given ^ ": not an absolute path"));
-      let path = attempt_on given "realpath" (fun () -> Unix.realpath given) in
-      let directory = attempt_on path "openat" (fun () -> Test_linux.open_directory path) in
-      let work = {path; directory; released = false; present = Nothing} in
-      try
-        attempt_on path "flock" (fun () -> Test_linux.lock_exclusive directory);
+(* What the check of the caller refused: its code and its text. *)
+exception Refused of string * string
+
+let acquire ~check given =
+  let take () =
+    if Filename.is_relative given || String.contains given '\000' then
+      raise (Failed (given ^ ": not an absolute path"));
+    let path = attempt_on given "realpath" (fun () -> Unix.realpath given) in
+    let directory = attempt_on path "openat" (fun () -> Test_linux.open_directory path) in
+    let work = {path; directory; released = false; present = Nothing} in
+    try
+      attempt_on path "flock" (fun () -> Test_linux.lock_exclusive directory);
+      let look () =
         if not (is_unchanged given path directory) then raise (changed path);
-        remove_from work;
-        work
-      with failure -> close_quietly directory; raise failure)
+        Result.iter_error (fun (code, text) -> raise (Refused (code, text)))
+          (check directory path) in
+      look ();
+      remove_from ~again:look work;
+      work
+    with failure -> close_quietly directory; raise failure in
+  match take () with
+  | work -> Ok work
+  | exception Failed text -> Error ("work", text)
+  | exception Refused (code, text) -> Error (code, text)
 
 let path work = work.path
+let directory work = work.directory
+
+let still_there work =
+  let opened = Test_linux.identity work.directory in
+  match Unix.lstat work.path with
+  | found when (found.st_dev, found.st_ino) = opened -> Ok ()
+  | _ | exception Unix.Unix_error _ -> Error (work.path ^ " changed while its lock was held")
 
 let check_held name work =
   if work.released then invalid_arg ("Test_work." ^ name ^ ": released work directory")

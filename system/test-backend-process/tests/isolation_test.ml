@@ -339,7 +339,7 @@ let executable_inputs =
    "contents/remove", false; "contents/replace", false]
 
 let prepare work extra_inputs =
-  let locked = ok (Test_work.acquire work) in
+  let locked = ok (Result.map_error snd (Test_work.acquire ~check:(fun _ _ -> Ok ()) work)) in
   let run = ok (Test_work.prepare locked) in
   let inputs = Test_work.inputs run in
   Unix.mkdir (inputs / "contents") 0o755;

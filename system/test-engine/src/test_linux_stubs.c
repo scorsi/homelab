@@ -10,6 +10,7 @@
 #include <sched.h>
 #include <signal.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/file.h>
 #include <sys/prctl.h>
@@ -298,9 +299,13 @@ CAMLprim value hte_mode_at(value directory, value name) {
     return Val_int(st.st_mode);
 }
 
-CAMLprim value hte_chmod_at(value directory, value name, value mode) {
-    if (fchmodat(Int_val(directory), String_val(name), Int_val(mode), 0) < 0)
-        caml_uerror("fchmodat", name);
+/* fchmod refuses a descriptor of O_PATH. Its entry of /proc leads to what it was opened on, and to
+   nothing that took the name since. */
+CAMLprim value hte_chmod_opened(value opened, value mode) {
+    char path[32];
+    snprintf(path, sizeof path, "/proc/self/fd/%d", Int_val(opened));
+    if (fchmodat(AT_FDCWD, path, Int_val(mode), 0) < 0)
+        caml_uerror("fchmodat", Nothing);
     return Val_unit;
 }
 

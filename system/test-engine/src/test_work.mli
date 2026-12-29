@@ -2,24 +2,37 @@
     directory", "Waiting for the supervisor", "Removal").
 
     A work directory is used by one command at a time and holds at most one run directory,
-    [WORK/run]. Every error is a text of the reference, without anything before it. Nothing
-    here starts a process. *)
+    [WORK/run]. Every error is a text of the reference, without anything before it; that of
+    {!acquire} has its code beside it. Nothing here starts a process. *)
 
 (** A work directory whose lock the command holds. *)
 type t
 
-(** [acquire path] resolves and opens the work directory, takes its lock, waiting for it as
-    long as another command holds it, then removes the run directory that a command that was
-    killed left there, after {!wait_for_supervisor}.
+(** [acquire ~check path] resolves and opens the work directory, takes its lock, waiting for it as
+    long as another command holds it, calls [check] with {!directory} and {!path}, then removes
+    the run directory that a command that was killed left there, after {!wait_for_supervisor}.
+    That wait may be long: after it, and before anything is removed, the directory is looked at
+    again and [check] is called again.
 
     The error is the first refusal of the reference, in its order: a path that is not absolute,
     a path that cannot be resolved or opened, a lock that cannot be taken, a directory that was
-    replaced while the lock was waited for, a stale run directory that cannot be removed. After
-    an error the lock is not held and nothing was created. *)
-val acquire : string -> (t, string) result
+    replaced while the lock was waited for, what [check] refuses, a stale run directory that
+    cannot be removed. It is a code and a text: those that [check] gave, or [work] and a text of
+    the reference. After an error the lock is not held and nothing was created; after one of
+    [check], nothing was removed either. *)
+val acquire :
+  check:(Unix.file_descr -> string -> (unit, string * string) result) -> string -> (t, string * string) result
 
 (** [WORK]: the path given to {!acquire}, with its symbolic links resolved. *)
 val path : t -> string
+
+(** The work directory, open: what the lock is held on. What is removed or made there is so by this
+    descriptor, and not by {!path}, at which another directory may have been put. *)
+val directory : t -> Unix.file_descr
+
+(** Whether {!path} still is that directory: for whoever gives the path to another program. The
+    error is [WORK changed while its lock was held]. *)
+val still_there : t -> (unit, string) result
 
 (** Gives the lock back and closes the directory. Raises [Invalid_argument] while the work
     directory has a run directory that {!prepare} made, in whole or in part, and {!remove} did

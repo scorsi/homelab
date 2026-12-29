@@ -30,7 +30,6 @@ type runner = {
 type request = {
   configuration : string;
   workspace : string;
-  revision : string;
   hlab_build : string;
   build_config : string;
   hlab_package : string;
@@ -38,9 +37,10 @@ type request = {
   store : string;
   index : string;
   scratch : string;
-  trace : string;
   work : string;
 }
+
+let trace request = request.work / "trace"
 
 type source = Artifact of Cas_ref.blob | Bytes of string
 type file = { path : string; executable : bool; source : source }
@@ -159,6 +159,25 @@ let wait pid =
 
 (* A scenario that the request asks for, with every scenario of its project. *)
 type asked = { project : P.project; scenario : F.scenario; siblings : F.scenario list }
+
+let write_line line =
+  try write_all Unix.stdout (line ^ "\n") with
+  | Unix.Unix_error (code, _, _) -> refuse "system" "%s" (Unix.error_message code)
+
+(* The scenarios of a request without a label. Those that it leaves out are told. *)
+let find_every_scenario index modules =
+  let every = List.concat_map (fun project ->
+      match F.evaluate index modules project with
+      | Ok siblings -> List.map (fun scenario -> {project; scenario; siblings}) siblings
+      | Error diagnostic -> raise (Refused diagnostic)) (P.test_files index) in
+  let by_label a b = String.compare a.scenario.F.label b.scenario.F.label in
+  let asked, others =
+    List.partition (fun {scenario; _} -> scenario.F.asked = F.With_workspace)
+      (List.sort by_label every) in
+  List.iter (fun {scenario; _} -> write_line ("by-name " ^ scenario.F.label)) others;
+  if asked = [] then
+    refuse "test" "the workspace holds no scenario that is asked with the workspace";
+  asked
 
 let find_scenarios index modules labels =
   let evaluated = Hashtbl.create 16 in
@@ -344,29 +363,36 @@ and remove_inside parent name path =
     | Some opened -> opened
     | None ->
         (* Opened without a permission first, which refuses a link and a mount. *)
-        using (on Test_linux.open_directory_path_at) (fun _ ->
-            on (fun parent name -> Test_linux.chmod_at parent name 0o700));
+        using (on Test_linux.open_directory_path_at) (fun found ->
+            attempt path (fun () -> Test_linux.chmod_opened found 0o700));
         on Test_linux.open_directory_at in
   using opened (fun opened ->
       attempt path (fun () -> Unix.fchmod opened 0o700);
       empty opened path)
 
+(* Removes the directory of a name of the work directory, when there is one. *)
+let remove_directory work name =
+  let path = Test_work.path work / name and parent = Test_work.directory work in
+  match attempt path (fun () ->
+      try Some (Test_linux.mode_at parent name)
+      with Unix.Unix_error (Unix.ENOENT, _, _) -> None) with
+  | None -> ()
+  | Some mode when not (is_directory mode) ->
+      refuse "system" "%s: %s" path (Unix.error_message Unix.ENOTDIR)
+  | Some _ ->
+      remove_inside parent name path;
+      attempt path (fun () -> Test_linux.unlink_at parent name ~directory:true)
+
+(* Before a path in the work directory is written through or given to a program. *)
+let check_still_there work = Result.iter_error (refuse "work" "%s") (Test_work.still_there work)
+
 (* Makes the directory of the reports, empty, and gives its path. *)
 let prepare_requests work =
   let name = "requests" in
-  let path = work / name in
-  let opened = attempt work (fun () -> Unix.openfile work [Unix.O_RDONLY; Unix.O_CLOEXEC] 0) in
-  using opened (fun parent ->
-      (match attempt path (fun () ->
-           try Some (Test_linux.mode_at parent name)
-           with Unix.Unix_error (Unix.ENOENT, _, _) -> None) with
-       | None -> ()
-       | Some mode when not (is_directory mode) ->
-           refuse "system" "%s: %s" path (Unix.error_message Unix.ENOTDIR)
-       | Some _ ->
-           remove_inside parent name path;
-           attempt path (fun () -> Test_linux.unlink_at parent name ~directory:true));
-      attempt path (fun () -> Test_linux.make_directory_at parent name 0o700));
+  let path = Test_work.path work / name in
+  remove_directory work name;
+  attempt path (fun () ->
+      Test_linux.make_directory_at (Test_work.directory work) name 0o700);
   path
 
 let targets_of (scenario : F.scenario) =
@@ -383,7 +409,7 @@ let run_hlab_build request (project : P.project) ~report labels =
   let arguments =
     ["artifacts"; "--config"; request.build_config; "--workspace"; request.workspace;
      "--store"; request.store; "--index"; request.index; "--scratch"; request.scratch;
-     "--trace"; request.trace; option; project.name; "--emit"; report] @ labels in
+     "--trace"; trace request; option; project.name; "--emit"; report] @ labels in
   match start request.hlab_build arguments ~output:Unix.stdout with
   | pid -> wait pid
   | exception Unix.Unix_error (error, _, _) -> cannot_run "build" request.hlab_build error
@@ -431,8 +457,9 @@ let read_report ~consumer ~labels path =
       else refuse "targets differ from those asked"
 
 (* The reports, by the name of the project. *)
-let ask_engine request asked =
-  let requests = prepare_requests request.work in
+let ask_engine request work asked =
+  let requests = prepare_requests work in
+  check_still_there work;
   let by_name (a : P.project) (b : P.project) = String.compare a.name b.name in
   let projects = List.sort_uniq by_name (List.map (fun {project; _} -> project) asked) in
   List.map (fun (project : P.project) ->
@@ -472,47 +499,6 @@ let within directory path = if directory = "." then path else directory / path
 (* A path of the format of the runner. *)
 let is_environment_path path = F.is_file_path path && String.is_valid_utf_8 path
 
-(* The most links followed one by one, as the system does for a path. *)
-let max_links = 40
-
-(* Where a path leads, its symbolic links followed as far as it exists, as the build engine resolves
-   the paths that it is given. A link that leads to nothing yet is followed too: what is written
-   there appears where it leads. *)
-let resolved path =
-  let rec follow links path =
-    match uninterrupted (fun () -> Unix.realpath path) with
-    | path -> path
-    | exception Unix.Unix_error _ ->
-        match uninterrupted (fun () -> Unix.readlink path) with
-        | target when links < max_links ->
-            follow (links + 1)
-              (if Filename.is_relative target then Filename.dirname path / target else target)
-        | _ | exception Unix.Unix_error _ ->
-            let above = Filename.dirname path in
-            if above = path then path
-            else
-              let above = follow links above in
-              match Filename.basename path with
-              | "." -> above
-              | ".." -> Filename.dirname above
-              | name -> above / name in
-  follow 0 path
-
-(* A copy must not take what the request itself writes. [root] is where the workspace leads. *)
-let check_outside_workspace request root scenario =
-  let prefix = if root = "/" then root else root ^ "/" in
-  (* The file of the trace may be a link: the directory of what it leads to counts as well as the
-     one that it is named in. *)
-  let trace = resolved request.trace in
-  let trace_directory = if trace = root then root else Filename.dirname trace in
-  List.iter (fun (name, directory) ->
-      if directory = root || String.starts_with ~prefix directory then
-        refuse_scenario scenario "the workspace holds --%s %s, which a copy would take"
-          name directory)
-    ["store", resolved request.store; "index", resolved request.index;
-     "scratch", resolved request.scratch; "trace", resolved (Filename.dirname request.trace);
-     "trace", trace_directory]
-
 (* The workspace is read component by component, from its open root. Paths are from the root. *)
 
 (* An entry as it was looked at in the directory that holds it, itself when it is a link. *)
@@ -548,23 +534,6 @@ let open_seen root parent path seen use =
        if found.st_kind <> kind || (found.st_dev, found.st_ino) <> seen.identity then
          refuse "system" "%s: changed while the workspace was read" at;
        use opened found)
-
-(* Opens the root of the workspace for every content that takes files of it, once [check] has refused
-   what it must of the path where the workspace leads. That path is resolved once, and what is
-   opened there is the directory that was there before the check. *)
-let open_root request ~check =
-  let path = resolved request.workspace in
-  let checked =
-    match uninterrupted (fun () -> Unix.lstat path) with
-    | found -> Some (found.st_dev, found.st_ino)
-    | exception Unix.Unix_error _ -> None in
-  check path;
-  let opened = attempt request.workspace (fun () -> Test_linux.open_directory path) in
-  try
-    if Some (attempt request.workspace (fun () -> Test_linux.identity opened)) <> checked then
-      refuse "system" "%s: changed while the workspace was read" request.workspace;
-    opened
-  with failure -> close_quietly opened; raise failure
 
 let names_in root opened path =
   List.sort String.compare
@@ -749,10 +718,11 @@ let copy_file input source target =
 (* Puts each file of the trees in the store, once, and gives them by their paths. The store reads a
    file of the command, in [WORK/requests], and not the one of the workspace: its message would not
    name what it could not read, nor tell it from a failure of its own. *)
-let store_files request top trees =
+let store_files request work top trees =
   let root = request.workspace in
   let stored = Hashtbl.create 1024 in
-  let staged = prepare_requests request.work / "workspace-file" in
+  let staged = prepare_requests work / "workspace-file" in
+  check_still_there work;
   let remove () =
     attempt staged (fun () ->
         try Unix.unlink staged with Unix.Unix_error (Unix.ENOENT, _, _) -> ()) in
@@ -791,14 +761,13 @@ type found = Named of named names | Whole of tree list
 (* Reads what the contents of the scenarios take of the workspace into the store, once, and gives
    the files of each content. Every refusal of a kind is looked for over every content before the
    next one. *)
-let read_workspace index request asked =
+let read_workspace index request work asked =
   let copies = Hashtbl.create 64 in
   (match takers_of asked with
    | [] -> ()
-   | first :: _ as takers ->
+   | takers ->
        let root = request.workspace in
-       let check path = check_outside_workspace request path first.by.scenario in
-       let top = open_root request ~check in
+       let top = attempt root (fun () -> Test_linux.open_directory root) in
        using top (fun top ->
            (* Found once: what the first content of the kind meets is what each of them has. *)
            let toolchains = ref None in
@@ -843,7 +812,7 @@ let read_workspace index request asked =
                      refuse_taker taker "the workspace holds %s, which is no path of an environment"
                        path) files;
                taker, files) listed in
-           let stored = store_files request top (distinct (List.concat_map snd listed)) in
+           let stored = store_files request work top (distinct (List.concat_map snd listed)) in
            List.iter (fun (taker, files) ->
                Hashtbl.add copies (taker.by.scenario.label, taker.environment, taker.number)
                  (List.map (Hashtbl.find stored) files)) taken));
@@ -857,9 +826,9 @@ let read_build_config request =
       attempt path (fun () -> read_pieces file (Buffer.add_string bytes)));
   Buffer.contents bytes
 
-let read_request index request asked =
+let read_request index request work asked =
   let scenarios = List.map (fun {scenario; _} -> scenario) asked in
-  let copies = read_workspace index request asked in
+  let copies = read_workspace index request work asked in
   let build_configuration =
     if List.exists has_build_config scenarios then read_build_config request else "" in
   {copies; build_configuration}
@@ -1038,10 +1007,10 @@ let read_output line =
 let prepare_candidate request (platform, labels) =
   let arguments =
     ["--config"; request.package_config; "--workspace"; request.workspace;
-     "--revision"; request.revision; "--platform"; platform;
+     "--revision"; "workspace"; "--platform"; platform;
      "--hlab-build"; request.hlab_build; "--build-config"; request.build_config;
      "--store"; request.store; "--index"; request.index; "--scratch"; request.scratch;
-     "--trace"; request.trace; "--work"; request.work / "package"] @ labels in
+     "--trace"; trace request; "--work"; request.work / "package"] @ labels in
   let kept = ref [] in
   run_hlab_package request "candidate" arguments (fun line ->
       (try write_all Unix.stdout line with
@@ -1054,7 +1023,7 @@ let prepare_candidate request (platform, labels) =
   | [candidate] when packages <> [] && not (List.mem Unexpected kept) -> candidate, packages
   | _ -> refuse "package" "hlab-package candidate: unexpected output"
 
-let ask_package_manager request resolved =
+let ask_package_manager request work resolved =
   let pairs = List.concat_map (fun {environments; _} ->
       List.concat_map (fun (_, items) ->
           List.filter_map (function
@@ -1066,11 +1035,16 @@ let ask_package_manager request resolved =
     | order -> order in
   let pairs = List.sort_uniq compare_pairs pairs in
   if pairs <> [] then begin
-    let path = request.work / "package" in
+    let name = "package" and parent = Test_work.directory work in
+    let path = Test_work.path work / name in
     let is_there = attempt path (fun () ->
-        try Unix.mkdir path 0o700; false with Unix.Unix_error (Unix.EEXIST, _, _) -> true) in
-    if is_there && (attempt path (fun () -> Unix.stat path)).st_kind <> Unix.S_DIR then
-      refuse "system" "%s: %s" path (Unix.error_message Unix.ENOTDIR)
+        try Test_linux.make_directory_at parent name 0o700; false
+        with Unix.Unix_error (Unix.EEXIST, _, _) -> true) in
+    if is_there && not (is_directory (attempt path (fun () -> Test_linux.mode_at parent name))) then
+      refuse "system" "%s: %s" path (Unix.error_message Unix.ENOTDIR);
+    (* Refuses a link that took the name since, and a mount. *)
+    close_quietly (attempt path (fun () -> Test_linux.open_directory_at parent name));
+    check_still_there work
   end;
   List.map (fun pair -> pair, prepare_candidate request pair) pairs
 
@@ -1140,20 +1114,27 @@ let plan_scenario runner candidates {one = {scenario; _}; loaded; artifacts; pro
        files = List.sort by_path (declaration :: given @ shared); roots;
        key = key declaration}) scenario.tests
 
-let plan ~runner ~capabilities index request labels =
+let plan ~runner ~capabilities ~work index request labels =
   List.iter (fun label ->
       if not (F.is_label label) then invalid_arg ("Test_plan.plan: not a label: " ^ label)) labels;
   try
     let modules = P.modules index in
-    let asked = find_scenarios index modules (List.sort_uniq String.compare labels) in
+    let asked = match List.sort_uniq String.compare labels with
+      | [] -> find_every_scenario index modules
+      | labels -> find_scenarios index modules labels in
     List.iter (check_backend runner capabilities request) asked;
     let loaded = load_namespaces index modules runner asked in
-    let given = read_request index request asked in
-    let reports = ask_engine request asked in
+    let given = read_request index request work asked in
+    let reports = ask_engine request work asked in
     let resolved = List.map (resolve reports given) loaded in
-    let candidates = ask_package_manager request resolved in
+    let candidates = ask_package_manager request work resolved in
     Ok (List.concat_map (plan_scenario runner candidates) resolved)
   with Refused diagnostic -> Error diagnostic
+
+let remove_directory work name =
+  match remove_directory work name with
+  | () -> Ok ()
+  | exception Refused diagnostic -> Error diagnostic
 
 (* Materialization *)
 

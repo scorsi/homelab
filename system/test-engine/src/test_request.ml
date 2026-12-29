@@ -1,18 +1,9 @@
+module C = Test_configuration
 module P = Test_projects
 module Plan = Test_plan
 module R = Test_run
 
 let ( / ) = Filename.concat
-
-type configuration = {
-  limits : P.limits;
-  language_library : string;
-  namespace_projects : string list;
-  capabilities : (string * bool) list;
-  hidden_paths : string list;
-}
-
-type places = { passes : string; out : string }
 
 type outcome =
   | Hit
@@ -95,22 +86,30 @@ let with_exact_modes create =
   let mask = Unix.umask 0o077 in
   Fun.protect ~finally:(fun () -> ignore (Unix.umask mask)) create
 
-let create_out out =
-  try with_exact_modes (fun () -> uninterrupted (fun () -> Unix.mkdir out 0o700)) with
-  | Unix.Unix_error (Unix.EEXIST, _, _) ->
-      fail "usage" (Printf.sprintf "--out %s already exists" out)
-  | Unix.Unix_error ((Unix.ENOENT | Unix.ENOTDIR) as code, _, _) ->
-      fail "usage" (Printf.sprintf "--out %s: %s" out (Unix.error_message code))
-  | Unix.Unix_error (code, _, _) -> fail "system" (out ^ ": " ^ Unix.error_message code)
+(* The value of a function of planning. *)
+let planned_of = function Ok value -> value | Error refusal -> raise (Failed refusal)
+
+let out_of (request : Plan.request) = request.work / "out"
+
+(* Removes the output and the trace of the last request, and makes the output empty. *)
+let clear (request : Plan.request) work =
+  planned_of (Plan.remove_directory work "out");
+  let directory = Test_work.directory work in
+  attempt (Plan.trace request) (fun () ->
+      try Test_linux.unlink_at directory "trace" ~directory:false
+      with Unix.Unix_error (Unix.ENOENT, _, _) -> ());
+  with_exact_modes (fun () ->
+      attempt (out_of request) (fun () -> Test_linux.make_directory_at directory "out" 0o700));
+  held (Test_work.still_there work)
 
 (* Creates the directory of a run in the output, and gives its path. *)
-let create_output places (planned : Plan.planned) =
+let create_output request (planned : Plan.planned) =
   let shared path =
     attempt path (fun () ->
         try Unix.mkdir path 0o700 with Unix.Unix_error (Unix.EEXIST, _, _) -> ());
     path in
   with_exact_modes (fun () ->
-      let above = List.fold_left (fun above name -> shared (above / name)) places.out
+      let above = List.fold_left (fun above name -> shared (above / name)) (out_of request)
           (String.split_on_char ':' planned.scenario.label) in
       let path = above / planned.test in
       attempt path (fun () -> Unix.mkdir path 0o700);
@@ -161,9 +160,8 @@ let files_left run (result : R.result) =
 (* What the runs of a request share. *)
 type session = {
   runner : Plan.runner;
-  configuration : configuration;
+  configuration : C.t;
   request : Plan.request;
-  places : places;
   work : Test_work.t;
   store : Store.store;
   index : Test_passes.t Lazy.t;  (* forced for a run that has a key, and for no other *)
@@ -172,11 +170,12 @@ type session = {
 
 (* Gives the files of a pass as the store has them. *)
 let restore session planned files =
-  succeed (Test_passes.restore session.store files ~into:(create_output session.places planned))
+  succeed (Test_passes.restore session.store files ~into:(create_output session.request planned))
 
 (* Makes a run: the steps 4 to 7 of the reference, but its lines. *)
 let make_run session (planned : Plan.planned) =
   let run = held (Test_work.prepare session.work) in
+  held (Test_work.still_there session.work);
   let made =
     succeed (Plan.materialize ~runner:session.runner session.request session.store run planned
                ~host_paths:session.host_paths) in
@@ -187,7 +186,7 @@ let make_run session (planned : Plan.planned) =
        restore session planned
          (succeed (Test_passes.publish (Lazy.force session.index) session.store key left))
    | Pass, None | (Failure | Infrastructure_error | Timeout), _ ->
-       let into = create_output session.places planned in
+       let into = create_output session.request planned in
        List.iter (fun (name, path) -> copy path (into / name)) left);
   held (Test_work.remove session.work);
   Ran (result.class_, result.reason)
@@ -205,7 +204,7 @@ let answer session (planned : Plan.planned) =
         if List.assoc planned.capability session.configuration.capabilities then
           make_run session planned
         else begin
-          ignore (create_output session.places planned);
+          ignore (create_output session.request planned);
           Unavailable planned.capability
         end in
   tell outcome planned;
@@ -222,68 +221,74 @@ let resolve path =
       try Some (Unix.realpath path)
       with Unix.Unix_error ((Unix.ENOENT | Unix.ENOTDIR), _, _) -> None)
 
-(* [given_work] is the value of [--work]; that of the request is what it resolved to. *)
-let resolve_host_paths (runner : Plan.runner) configuration (request : Plan.request) places
-    ~given_work =
-  (* A path to resolve, and the refusal if it leads to the root: its file, code and text. *)
-  let option ?(path_of = Fun.id) ?(leads = "leads to") name path =
-    path_of path, (None, "usage", Printf.sprintf "--%s %s %s /" name path leads) in
-  let hidden path =
-    path, (Some request.configuration, "config", "hidden path " ^ path ^ " leads to /") in
+let resolve_host_paths (runner : Plan.runner) (configuration : C.t) (request : Plan.request)
+    (verified : C.verified) =
+  (* A path to resolve, with the words that name it. *)
+  let line ?at keyword given =
+    Option.value at ~default:given, Printf.sprintf "%s: %s %s" configuration.file keyword given in
+  let hidden path = line "hidden path" path in
   let listed =
-    [option "workspace" request.workspace;
-     option "store" request.store;
-     option "index" request.index;
-     option "passes" places.passes;
-     option "scratch" request.scratch;
-     option "work" given_work ~path_of:(fun _ -> request.work);
-     option "out" places.out;
-     (* It is the directory of the trace that is hidden. *)
-     option "trace" request.trace ~path_of:Filename.dirname ~leads:"lies in"]
+    [line "workspace" request.workspace;
+     line "store" configuration.store;
+     line "index" configuration.index;
+     line "passes" configuration.passes ~at:verified.passes;
+     line "scratch" configuration.scratch;
+     line "work" configuration.work ~at:request.work]
     @ List.map hidden configuration.hidden_paths in
   (* The root is the one resolved path that the format does not have. *)
-  let visible (path, (file, code, text)) =
+  let visible (path, words) =
     match resolve path with
-    | Some "/" -> fail ?file code text
-    | resolved -> resolved in
-  let paths = List.sort_uniq String.compare (List.filter_map visible listed) in
+    | Some "/" -> fail "config" (words ^ " leads to /")
+    | Some resolved -> Some (resolved, words)
+    | None -> None in
+  let found = List.filter_map visible listed in
+  let paths = List.sort_uniq String.compare (List.map fst found) in
+  (* What was hidden when the configuration was checked is, by this very list, or nothing runs. *)
+  succeed (C.check_hidden configuration verified ~hidden:paths);
+  let is_refused (path, _) = match runner.host_paths [path] with
+    | (_ : string) -> false
+    | exception Invalid_argument _ -> true in
   let fits = match runner.host_paths paths with
     | bytes -> String.length bytes <= max_host_paths
-    | exception Invalid_argument _ -> false in
+    | exception Invalid_argument _ ->
+        (* Of one path, which is named; or else of their length, since they are in order. *)
+        Option.iter (fun (_, words) ->
+            fail "config" (words ^ " leads to a path that the host paths cannot hold"))
+          (List.find_opt is_refused found);
+        false in
   if not fits then
-    fail ~file:request.configuration "config"
+    fail ~file:configuration.file "config"
       (Printf.sprintf "the host paths are longer than %d bytes" max_host_paths);
   paths
 
-(* The look before the lock *)
+(* The two looks *)
 
 (* What the command makes in a work directory. *)
-let work_names = ["package"; "requests"; "run"]
+let work_names = ["out"; "package"; "requests"; "run"; "trace"]
 
-(* A path that cannot be resolved leads nowhere: what is wrong with it is told later. *)
-let leads_to_root path =
-  try uninterrupted (fun () -> Unix.realpath path) = "/" with Unix.Unix_error _ -> false
-
-(* Taking the work directory removes whatever is at [run] in it, and the request writes under
-   these three paths: so this comes before anything is locked, made or removed. *)
-let look_before_lock (request : Plan.request) places =
-  List.iter (fun (name, path) ->
-      if leads_to_root path then fail "usage" (Printf.sprintf "--%s %s leads to /" name path))
-    ["work", request.work; "passes", places.passes; "out", places.out];
-  (* One that does not exist is left to the lock to refuse. *)
-  Option.iter (fun resolved ->
-      let names =
-        attempt request.work (fun () ->
-            let directory = Test_linux.open_directory resolved in
-            Fun.protect ~finally:(fun () -> close_quietly directory)
-              (fun () -> Test_linux.names directory)) in
-      List.sort String.compare names
-      |> List.find_opt (fun name -> not (List.mem name work_names))
-      |> Option.iter (fun name ->
-             fail "usage"
-               (Printf.sprintf "--work %s holds %s, which the test command did not make"
-                  request.work name)))
-    (resolve request.work)
+(* Taking the work directory removes whatever is at [run] in it, and the request what is at [out]
+   and at [trace]: so nothing of the configuration may be there, and nothing that the command did
+   not make. [locked] is the work directory and where it is, once its lock is held. *)
+let look ?locked (configuration : C.t) ~workspace =
+  let verified = succeed (C.check ?work_at:(Option.map snd locked) configuration ~workspace) in
+  let work = configuration.work in
+  let check_names directory =
+    List.sort String.compare (attempt work (fun () -> Test_linux.names directory))
+    |> List.find_opt (fun name -> not (List.mem name work_names))
+    |> Option.iter (fun name ->
+           fail "config"
+             (Printf.sprintf "%s: work %s holds %s, which the test command did not make"
+                configuration.file work name)) in
+  (match locked with
+   | Some (directory, _) -> check_names directory
+   | None ->
+       (* One that does not exist is left to the lock to refuse. *)
+       Option.iter (fun path ->
+           let directory = attempt work (fun () -> Test_linux.open_directory path) in
+           Fun.protect ~finally:(fun () -> close_quietly directory)
+             (fun () -> check_names directory))
+         (resolve work));
+  verified
 
 (* The request *)
 
@@ -291,34 +296,40 @@ let is_good = function
   | Hit | Ran (R.Pass, _) -> true
   | Ran ((R.Failure | R.Infrastructure_error | R.Timeout), _) | Unavailable _ -> false
 
+(* The line that ends planning. The programs write no more after it, and one of them may have left
+   its last line without an end. *)
+let tell_planned runs =
+  try write_to Unix.stdout (Printf.sprintf "\nplanned %d\n" (List.length runs))
+  with Unix.Unix_error (code, _, _) -> fail "system" (Unix.error_message code)
+
 (* The steps 3 to 6 of the reference: whether every run is a hit or a pass. *)
-let make ~runner configuration (request : Plan.request) places labels work ~given_work =
-  let planned_of = function Ok value -> value | Error refusal -> raise (Failed refusal) in
-  create_out places.out;
+let make ~runner (configuration : C.t) (request : Plan.request) labels work
+    (verified : C.verified) =
+  clear request work;
   let projects =
     planned_of (P.create ~limits:configuration.limits ~root:request.workspace
                   ~language_library:configuration.language_library
                   ~namespace_projects:configuration.namespace_projects) in
   let runs =
-    planned_of (Plan.plan ~runner ~capabilities:configuration.capabilities projects request
+    planned_of (Plan.plan ~runner ~capabilities:configuration.capabilities ~work projects request
                   labels) in
+  tell_planned runs;
   Store.with_store request.store (fun store ->
-      let index = lazy (succeed (Test_passes.open_ places.passes)) in
+      let index = lazy (succeed (Test_passes.open_ verified.passes)) in
       (* Before the host paths, which are those of what exists. A request whose every run is of a
          scenario by name neither opens the index nor makes it. *)
       if List.exists (fun (planned : Plan.planned) -> Option.is_some planned.key) runs then
         ignore (Lazy.force index);
-      let host_paths = resolve_host_paths runner configuration request places ~given_work in
-      let session =
-        {runner; configuration; request; places; work; store; index; host_paths} in
+      let host_paths = resolve_host_paths runner configuration request verified in
+      let session = {runner; configuration; request; work; store; index; host_paths} in
       (* Every run is made, also after one that did not pass. *)
       List.fold_left (fun good planned -> is_good (answer session planned) && good) true runs)
 
 (* Whether something is at [WORK/run]. A look that fails does not say that nothing is. *)
 let has_run_directory work =
-  match uninterrupted (fun () -> Unix.lstat (Test_work.path work / "run")) with
+  match uninterrupted (fun () -> Test_linux.mode_at (Test_work.directory work) "run") with
   | _ -> true
-  | exception Unix.Unix_error ((Unix.ENOENT | Unix.ENOTDIR), _, _) -> false
+  | exception Unix.Unix_error (Unix.ENOENT, _, _) -> false
   | exception Unix.Unix_error _ -> true
 
 (* Removes the run directory, when there is one, and releases the work directory. One whose run
@@ -338,16 +349,26 @@ let report refusals =
   try List.iter (fun refusal -> write_to Unix.stderr (P.render refusal)) refusals
   with Unix.Unix_error _ -> ()
 
+let request_of (configuration : C.t) ~workspace ~work : Plan.request =
+  {configuration = configuration.file; workspace; work;
+   hlab_build = configuration.hlab_build; build_config = configuration.build_config;
+   hlab_package = configuration.hlab_package; package_config = configuration.package_config;
+   store = configuration.store; index = configuration.index; scratch = configuration.scratch}
+
 (* The steps 2 to 7, from the lock on. *)
-let run_locked ~runner configuration (request : Plan.request) places labels =
-  match Test_work.acquire request.work with
-  | Error text -> let refusal = diagnostic "work" text in report [refusal]; status_of refusal
+let run_locked ~runner (configuration : C.t) ~workspace labels =
+  let verified = ref None in
+  (* The look that the removals rest on: a link may have turned while the lock was waited for. *)
+  let check directory path =
+    match look configuration ~workspace ~locked:(directory, path) with
+    | found -> verified := Some found; Ok ()
+    | exception Failed refusal -> Error (refusal.P.code, refusal.message) in
+  match Test_work.acquire ~check configuration.work with
+  | Error (code, text) -> let refusal = diagnostic code text in report [refusal]; status_of refusal
   | Ok work ->
+      let request = request_of configuration ~workspace ~work:(Test_work.path work) in
       let made =
-        try
-          Ok (make ~runner configuration {request with work = Test_work.path work} places labels
-                work ~given_work:request.work)
-        with
+        try Ok (make ~runner configuration request labels work (Option.get !verified)) with
         | Failed refusal -> Error refusal
         | Store.Error (code, message) ->
             Error (diagnostic (if code = Store.err_corrupt then "store-corrupt" else "store")
@@ -361,7 +382,7 @@ let run_locked ~runner configuration (request : Plan.request) places labels =
       | Ok _, left -> report left; 1
       | Error refusal, left -> report (refusal :: left); status_of refusal
 
-let run ~runner configuration (request : Plan.request) places labels =
-  match look_before_lock request places with
-  | () -> run_locked ~runner configuration request places labels
+let run ~runner configuration ~workspace labels =
+  match look configuration ~workspace with
+  | (_ : C.verified) -> run_locked ~runner configuration ~workspace labels
   | exception Failed refusal -> report [refusal]; status_of refusal

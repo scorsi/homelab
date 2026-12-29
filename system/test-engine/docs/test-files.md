@@ -40,11 +40,16 @@ that is named twice is refused where it is met, and a refusal of the reader has 
 | [directory with a test file and no build file](#a-test-file-needs-no-build-file) | its regular file `test.sexp`, at `LAYER/NAME/` or at `NAME/` of the root | that file |
 
 - **The workspace root** is given as an absolute path. A message names what lies under it with
-  the root as it was given.
+  the root as it was given. The test command gives [its working
+  directory](../../test-cli/docs/cli.md#the-workspace).
 - **Discovery**: a project directory of the workspace is a directory that holds an entry named
   exactly `build.sexp`, which must be a regular file. Discovery enters no directory named
   `.git` and follows no symbolic link. A directory is read to its end: an error of the system
   in between is a directory that cannot be read, not its end.
+  - **Every other real directory of the workspace is listed**, at any depth, until a refusal
+    ends the listing: a directory of the root that is no layer as a layer, so that a
+    `build.sexp` under one is a project that the layout refuses. [A workspace holds nothing
+    that must not be listed](../../test-cli/docs/cli.md#what-is-listed).
   - **An entry that is gone when it is looked at is no entry**, and a directory that is gone
     when it is opened, or while it is read, holds none: the workspace is read as it would have
     been an instant later, and a file that an editor removes while the workspace is listed
@@ -59,8 +64,9 @@ that is named twice is refused where it is met, and a refusal of the reader has 
   after the name and an optional docstring. No other key is read and none is checked.
 - **Test file**: a directory has a test file when it holds an entry named exactly
   `test.sexp`, which must be a regular file: [with or without a build file beside
-  it](#a-test-file-needs-no-build-file). It is read only when a scenario of its directory is
-  asked for. An external project has no test file, whatever its directory holds.
+  it](#a-test-file-needs-no-build-file). It is read when a scenario of its directory is
+  asked for, and **every test file of the index is read for a request that names no label**.
+  An external project has no test file, whatever its directory holds.
 - <a id="a-test-file-needs-no-build-file"></a>**A test file needs no build file.** It is a
   file of the test system by itself (HOMELAB-ADR-0010), and not through a project that it
   would sit in. A test file is a regular file `test.sexp` in a directory `LAYER/NAME` of one
@@ -459,11 +465,11 @@ An integer is at most [the largest of the product](formats.md#conventions),
 
 `:asked` has one of two values (TEST-ADR-0002, "How a scenario is asked"). Neither is implied:
 a `defscenario` without the field is [refused](#checks), located, when its test file is
-evaluated, which is when a request that names it is planned.
+evaluated, which is when a request that names it, or that names no label, is planned.
 
 | Value | Asked by | Its passes |
 |---|---|---|
-| `:with-workspace` | a request that names it | kept, and reused: a run whose key has a pass is a hit |
+| `:with-workspace` | every request that names no label; and a request that names it | kept, and reused: a run whose key has a pass is a hit |
 | `:by-name` | a request that names it, and no other | never kept: [each run is made each time](../../test-cli/docs/cli.md#a-run-by-name), with no key |
 
 - **A scenario is `:by-name` when its verdict depends on what no key holds**: the network, a
@@ -477,7 +483,8 @@ evaluated, which is when a request that names it is planned.
   `:with-workspace` is run once when no pass of its key is in the index: none was kept while
   it was by name, and one that was kept before, for the same key, is a hit if it is still
   there. One that becomes `:by-name` leaves entries that nothing looks up.
-- A scenario `:by-name` is asked by nothing unless a person asks.
+- A scenario `:by-name` is asked by nothing unless a person asks: a request without a label
+  [prints its label](../../test-cli/docs/cli.md#the-scenarios-left-out), so that it is seen.
 
 ### Contents
 

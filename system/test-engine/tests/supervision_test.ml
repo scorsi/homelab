@@ -230,7 +230,7 @@ let run_case ?(place = fun directory -> copy_probe directory "probe")
     ?(supervise = fun _ run -> run ()) ?(after_remove = ignore) fields verify =
   let specification = ok (make fields) in
   temporary "supervise" (fun work ->
-    let handle = ok (Test_work.acquire work) in
+    let handle = ok (acquire work) in
     let run = ok (Test_work.prepare handle) in
     let path = Test_work.run_path run in
     Fun.protect ~finally:(fun () ->
@@ -341,7 +341,7 @@ let record_removal () =
     String.sub boot 1 (String.length boot - 1) in
   let wrong_boot = supervision_record ~boot:another_boot ~pid ~start in
   let check_again work =
-    let handle = ok (Test_work.acquire work) in
+    let handle = ok (acquire work) in
     Test_work.release handle;
     check "acquire found a leftover run" (absent (work / "run"));
     text "test-supervision 2\n" (read (work / "outside-record"))
@@ -447,7 +447,7 @@ let check_raising_handler ~mark path run specification =
 let raising_handler () =
   test "a noted handler can raise at C6 without starting a holder" (fun () ->
     temporary "raising-handler" (fun work ->
-      let handle = ok (Test_work.acquire work) in
+      let handle = ok (acquire work) in
       let run = ok (Test_work.prepare handle) in
       let path = Test_work.run_path run in
       copy_probe (Test_work.inputs run) "probe";
@@ -729,7 +729,7 @@ let memory_bound () =
 let drive = function
   | "run" :: work :: kind :: replacements ->
     if kind = "group-live" then ignore (Unix.setsid ());
-    let handle = ok (Test_work.acquire work) in
+    let handle = ok (acquire work) in
     let run = ok (Test_work.prepare handle) in
     let directory = Test_work.inputs run in
     Unix.mkdir (directory / "bin") 0o700;
@@ -871,13 +871,13 @@ let drive = function
         Printf.printf "removed\t%s\n%!" path)
   | ["acquire"; work] ->
     Printf.printf "phase\tacquire\n%!";
-    let acquired = Test_work.acquire work in
+    let acquired = acquire work in
     Printf.printf "phase\treturned\n%!";
     (match acquired with
      | Error reason -> Printf.printf "remove-error\t%s\n%!" reason; exit 1
      | Ok handle -> Printf.printf "acquired\t%s\n%!" (Test_work.path handle); Test_work.release handle)
   | ["prepare"; work] ->
-    let handle = ok (Test_work.acquire work) in
+    let handle = ok (acquire work) in
     Printf.printf "phase\tprepare\n%!";
     let prepared = Test_work.prepare handle in
     Printf.printf "phase\treturned\n%!";
@@ -900,7 +900,7 @@ let drive = function
      | Error reason -> Printf.printf "wait-error\t%s\n%!" reason; exit 1
      | Ok () -> Printf.printf "waited\t%s\n%!" path)
   | ["remove"; work; ("small" | "wide" | "deep" | "reopen" | "gate" as kind)] ->
-    let handle = ok (Test_work.acquire work) in
+    let handle = ok (acquire work) in
     let run = ok (Test_work.prepare handle) in
     let path = Test_work.run_path run in
     let directory = path / "work" in
