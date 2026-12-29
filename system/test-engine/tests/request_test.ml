@@ -78,11 +78,12 @@ let with_fixture name run =
       Printf.eprintf "fixture: %s\n%!" path;
       raise e)
 
-let scenario ?(backend = "process") ?(runner = "tool:run") ?(environment = "[]")
+let scenario ?(asked = ":asked :with-workspace ") ?(backend = "process")
+    ?(runner = "tool:run") ?(environment = "[]")
     name namespace tests =
   Printf.sprintf
-    "(defscenario %s {:asked :with-workspace :backend %S :environments {\"box\" %s} :grace-ms 500 :limits {:depth 37 :memory-bytes 123456 :processor-ms 71} :namespace %S :runner %S :runner-memory-bytes 134217728 :soft-deadline-ms 4000 :tests [%s]})\n"
-    name backend environment namespace runner (Tools.list_text tests)
+    "(defscenario %s {%s:backend %S :environments {\"box\" %s} :grace-ms 500 :limits {:depth 37 :memory-bytes 123456 :processor-ms 71} :namespace %S :runner %S :runner-memory-bytes 134217728 :soft-deadline-ms 4000 :tests [%s]})\n"
+    name asked backend environment namespace runner (Tools.list_text tests)
 
 let declare f project forms =
   write (test_file f project)
@@ -278,10 +279,10 @@ let line_cases () =
        "unavailable alpha:first one\\ two\\nthree\\\\four 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef linux-process\n"]
 
 let reuse () =
-  with_fixture "pass, then hit even with capability absent" (fun f ->
+  with_fixture "a workspace pass is reused, then the same scenario runs twice by name" (fun f ->
     first f ["able"];
     seed f;
-    script f [answer "alpha"; answer "alpha"];
+    script f (List.init 4 (fun _ -> answer "alpha"));
     let key = key f "able" ["able"] in
     let out = call f label ~status:0 ~stdout:(hits ^ "pass alpha:early able " ^ key ^ "\n") ~stderr:"" in
     output out (pass_output "alpha" "early" "able");
@@ -293,7 +294,21 @@ let reuse () =
       ~status:0 ~stdout:(hits ^ "hit alpha:early able " ^ key ^ "\n") ~stderr:"" in
     output again (pass_output "alpha" "early" "able");
     text "able\n" (read (runner_log f));
-    calls f [build_tool f "alpha"; build_tool f "alpha"];
+    (* A lookup would refuse this entry; publication would replace it or add another. *)
+    write (entry f key) "";
+    let before = listing f.passes "" in
+    declare f "alpha" [scenario ~asked:":asked :by-name " "early" "alpha.cases" ["able"]];
+    let ask f out_name =
+      let out = call ~out_name f label ~status:0 ~stdout:(hits ^ "pass alpha:early able by-name\n")
+          ~stderr:"" in
+      output out (pass_output "alpha" "early" "able") in
+    ask f "by-name";
+    check "a by-name run changed the pass index" (listing f.passes "" = before);
+    let without_index = {f with passes = f.directory / "no-passes"} in
+    ask without_index "by-name-again";
+    check "a request only by name created a pass index" (absent without_index.passes);
+    text "able\nable\nable\n" (read (runner_log f));
+    calls f (List.init 4 (fun _ -> build_tool f "alpha"));
     clean f)
 
 let not_passed () =
@@ -356,8 +371,8 @@ let ordered () =
     calls f [build_tool f "alpha"; build_tool f "omega"];
     clean f)
 
-let refused ?(configuration = config ()) ?(status = 1) ?(stdout = "") f labels stderr =
-  let out = call ~configuration f labels ~status ~stdout ~stderr in
+let refused ?(configuration = config ()) ?(status = 1) ?(stdout = "") ?(out_name = "out") f labels stderr =
+  let out = call ~configuration ~out_name f labels ~status ~stdout ~stderr in
   output out [];
   text "" (read (runner_log f));
   clean f
@@ -382,7 +397,7 @@ let planning_refusals () =
     Unix.symlink "../alpha/build.sexp" path;
     refused f label ("error index " ^ path ^ ": build file is not a regular file\n");
     calls f []);
-  with_fixture "test-file evaluation diagnostic and chain are passed on" (fun f ->
+  with_fixture "test-file evaluation diagnostics and chains are passed on" (fun f ->
     first f ["able"];
     later f;
     let path = test_file f "omega" in
@@ -390,7 +405,18 @@ let planning_refusals () =
     refused f two_labels
       ("error evaluation-invalid " ^ at path 1 10 ^ ": unknown attribute :unknown of a test file\n"
        ^ "  evaluating " ^ path ^ "\n");
-    calls f []);
+    calls f [];
+    seed f;
+    script f [answer "alpha"; answer "omega"];
+    List.iter (fun (out_name, asked, message) ->
+      declare f "omega" [scenario ~asked "later" "omega.cases" ["good"]];
+      refused ~out_name f two_labels
+        ("error evaluation-invalid " ^ at path 2 14 ^ ": scenario later: " ^ message ^ "\n"
+         ^ "  evaluating " ^ path ^ "\n");
+      calls f [];
+      check "planning refusal opened the pass index" (absent f.passes))
+      ["missing-asked", "", "missing field :asked";
+       "invalid-asked", ":asked :sometimes ", "field :asked: expected :with-workspace or :by-name"]);
   with_fixture "unstated capability: planning config diagnostic and status 2" (fun f ->
     first f ["able"];
     later f;
