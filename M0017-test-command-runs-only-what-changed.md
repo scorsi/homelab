@@ -174,11 +174,11 @@ No acceptance criterion has evidence yet.
   installed there (Evidence); reinstalling there when a landing changes a command is the orchestrator's reading.
 - **No implied whole workspace**, 2026-12-29: « « Tout le workspace » peut-il rester une forme implicite: non, explicite. »
   Contents name projects, root entries and fixtures (`d88cf1de:TEST-ADR-0002-scenarios-declarations-planning-and-runner.md:92-100`).
-  Criterion 14 reads as “name every layer or every project”; the entry will list each such scenario and its reason.
+  Criterion 14 reads as “name every layer or every project”; see the empty list below.
 - **A fixture is named**, 2026-12-29: « oui s'il le faut il faut étendre et edit in-place l'adr TEST-ADR-0002, car c'est une erreur dedans plus qu'un amend. »
   TEST-ADR-0002 was revised in place to let a scenario name a fixture from its test file's `fixtures/` directory
-  (`d88cf1de:TEST-ADR-0002-scenarios-declarations-planning-and-runner.md:92-100`); the index
-  flags the wording pending the owner's review (`d88cf1de:README.md:35`).
+  (`d88cf1de:TEST-ADR-0002-scenarios-declarations-planning-and-runner.md:92-100`).
+  Also on 2026-12-29: « OK pour ADR ». The owner reviewed the revision; the index no longer flags it (`db78b097:README.md:35`).
 - **The seed is outside workspace runs**, 2026-12-29: « bootstrap/ entier dans chaque run qui construit: non, bootstrap c'est une seed pour amorcer seulement, ça ne doit pas être prit dans les tests! »
   Workspace runs do not copy the seed (`d88cf1de:TEST-ADR-0002-scenarios-declarations-planning-and-runner.md:105-110`).
   Also on 2026-12-29: « 2. Pourquoi les runs ont-ils besoin des pins ? Ok, au plus simple. » The orchestrator's reading
@@ -200,10 +200,35 @@ No acceptance criterion has evidence yet.
 - **`handoff` and criterion 4**, 2026-12-29: « 3. handoff, c'est quoi ? Ok, il faut faire en sorte (comme tous les tests en fait) que ça ne se lance que quand c'est nécessaire. »
   `handoff` checks that the build engine reproduces itself byte for byte while building the
   build product and store, and checks reuse (`9cf947da:system/build-systemtest/tests/modules/case/handoff.sexp`).
-  Each scenario, including `handoff`, copies only what it needs. Criteria 4 and 14 cannot both
-  hold as written while a scenario copies every project, enclosing their fixtures and namespaces;
-  the orchestrator's reading, reported to the owner, is “every other run is a hit, but those of
-  the scenarios whose copy holds the edited file”.
+  Also on 2026-12-29: « Une limite restera pour handoff: imo c'est une erreur. Ça voudrait dire qu'au moindre changement dans le repo on relance le handoff, c'est tout bonnement inutile. Ça doit se rejouer que quand le build system change sinon on va passer notre temps à rejouer un test qui sera fort probablement toujours en succès car si un fichier build.sexp était invalide, on le saurait directement avant même de lancer des tests... »
+  The owner overruled the orchestrator's earlier reading: `handoff` is to rerun only when the build
+  system changes, subject to the known limitations below. The design names eight projects:
+  `build-cli`, `build-engine`, `build-rules-c`, `build-rules-ocaml`, `build-rules-rust`, `sexp-lang`,
+  `content-addressed-store` and `content-addressed-store-testkit`, plus the toolchains content and the
+  named `handoff` fixture (`9c5a2a95:system/build-systemtest/docs/cases.md:2028-2054`). No scenario is
+  to name a layer or copy every project: criterion 14's list is empty, its sentence on `handoff`
+  no longer holds, and criterion 4 needs no exception for `handoff` on the build and package systemtest edits.
+  Also on 2026-12-29: « oui ok pour les six choses que handoff cesse de vérifier. » The owner accepted
+  these removals and the remaining coverage (`9c5a2a95:system/build-systemtest/docs/cases.md:2205-2223`):
+  - The 36 test product targets held by name: shown nowhere else; for the test product's own scenarios in M0018.
+  - The 24 lines of the three `.affected` lists and the computed test product entries: cross-product effects are shown by `affected-summary`.
+  - Six lines of `ocaml-library-convention.declared`: convention changes are still checked in `handoff` on the six retained targets.
+  - Six package-manager tests affected by the convention: `handoff` still checks the fourteen language tests affected by it.
+  - Whole-repository summaries: no scenario checks them; request planning still evaluates the workspace and catches refused build files.
+  - Comparing `build-testkit` and `build-systemtest` targets across two generations: `handoff` still compares the engine, library, rules and command; the request builds the inspector and witness once.
+
+  Criterion 4 still does not hold as written for the eight scenarios of `content-addressed-store`
+  and `sexp-lang`: their namespaces and fixtures sit inside projects other scenarios copy to build
+  them. Computing a copy from what the build files declare would exclude those extra inputs; it is
+  out of scope here and remains a note for a later milestone (`9c5a2a95:system/build-systemtest/docs/cases.md:88-96`).
+- **The volume of tests**, 2026-12-29: « En fait globalement, je trouve qu'il y a eu beaucoup trop d'écriture de tests (y'a presque 2x plus de lignes tests/fixtures/cases/action... que de code en lui-même)... et ça a un coup énorme aujourd'hui d'où cette milestone: on passe une heure facile à itérer sur une seule ligne de code modifiée quelque part dans le repo, ce n'est pas viable du tout. »
+  The orchestrator's reading for this milestone is to add few tests and keep them cheap. Planted defects
+  are run once for the evidence and are not kept as tests; removing an existing check stays the owner's
+  decision, and the orchestrator will give him each scenario's cost and what it alone checks at the end.
+  At `37cd339d`, the orchestrator counted about 74,000 lines of `src/` and `modules/` under `foundation/`
+  and `system/`, versus about 144,000 lines of tests, fixtures and testkits. In the 37-minute run that
+  judged the first advance (Evidence), the scenario step took about 18.5 minutes for 204 runs, and the
+  harness suites about 9.5 minutes, estimated from the step logs (`37cd339d:bootstrap/gate.sh:182-197`).
 - **The store's ownership program**, 2026-12-29: « 4. Qu'est-ce qui bloque l'automatisation du programme d'ownership ? Et le backend nspawn résoudrait ça? Sinon on delay pour le moment, avec une note qu'il faudra le porter plus tard. »
   The orchestrator's reading is to defer automation and have whoever changes what it checks run
   it by hand; it is to be ported later to a backend whose environment can give a file a second
@@ -263,6 +288,9 @@ No acceptance criterion has evidence yet.
   and `milestones/` under the owner's checkout (`781c4a06:system/test-cli/docs/cli.md:48-61`).
 - Git-ignored files inside a named project are copied and tested: the workspace as it is.
 - A scenario that copies a project whole runs again when any file in that copy changes.
+  This includes `handoff` on a document or test in any of its eight projects. A change to the bytes of
+  the runner or a test tool shared by all scenarios runs every scenario again
+  (`9c5a2a95:system/build-systemtest/docs/cases.md:2049-2054`).
 - After the switch nothing automatically starts the store's ownership program.
 - A request without a label evaluates every test file, including `bootstrap/test.sexp`; a
   refused `defscenario` there refuses any such request.
