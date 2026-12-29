@@ -1356,8 +1356,9 @@ let ocaml_graph manifest first edited =
   let expected = ["internal/types.ml", []; "a.mli", ["internal/types.ml"];
                   "a.ml", ["a.mli"; "internal/types.ml"]; "b.ml", ["a.mli"]; "c.ml", ["b.ml"]] in
   let raw = first in
-  assert (graph raw = Ok expected);
-  Option.iter (fun edited -> assert (graph edited = Ok expected)) edited;
+  let holds report = match graph report with Ok found -> assert (found = expected) | Error why -> failwith why in
+  holds raw;
+  Option.iter holds edited;
   assert (Ocaml_rules.dependency_graph library ~libraries ~sources ~dependencies:[] raw = Error "b.ml: unknown OCaml module Peer");
   assert (graph (raw ^ "work/b.ml: A\n") = Error "malformed OCaml report: duplicate record for b.ml");
   assert (graph (raw ^ "work/not-selected.ml:\n") =

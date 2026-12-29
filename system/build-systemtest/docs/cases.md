@@ -1919,6 +1919,7 @@ Three tests.
 | `host-repository` | Runs `OUT/build-engine/host/test --repository ROOT/repo` | status 0: the snapshots that the engine's test holds are those of the workspace as it is |
 | `reports` | Copies the fixture `ocaml-discovery/system/ocaml-witness` to `W/work`. Runs the pinned OCaml compiler, `-depend -modules work/a.ml work/a.mli work/b.ml work/c.ml work/internal/types.ml`, in `W`, and keeps its standard output; then again with `let x = 17` for `let x = 1` in `work/a.ml` | two reports of the compiler itself |
 | `boundary` | The vector workspace in `W`, and a new store `W/store`. Runs `OUT/build-engine/boundary/test W RUN/rust/run.sh PATH V/expected.tsv repo/system/build-engine/tests/fixtures/ocaml-discovery.sexp.in` and the two reports, with an empty environment | status 0: the engine's boundary test passes with the real compilers behind its backends |
+| `control` | The boundary test again, in a new `W`, with the second report without its line of `work/internal/types.ml`; then a line added to the snapshot of `string.sexp` in the workspace, and `host-repository` again | a status other than 0, and the standard error has `malformed OCaml report: missing record for internal/types.ml`; status 1, and the standard output has the `FAIL` line of the check of the snapshots and `string.sexp`, and ends with ` checks, 1 failures` |
 
 ### `hidden-runs`
 

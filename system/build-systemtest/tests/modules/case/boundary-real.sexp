@@ -1,7 +1,7 @@
 (ns build.case.boundary-real
   (:require [build.cases :as k]
             [build.scenario-support :refer [operation-timeout-ms]]
-            [sexp-lang.string :refer [replace-first]]
+            [sexp-lang.string :refer [ends-with? includes? replace-first]]
             [sexp-lang.test :refer [deftest is]]
             [test.scenario :as t :refer [step]]))
 
@@ -116,7 +116,11 @@
                 (k/box e ["write" short-report
                           (replace-first text "work/internal/types.ml:\n" "")])
                 (let [run (boundary e bad out [(first files) short-report])]
-                  (is (and (some? (get run :exit)) (not= 0 (get run :exit)))
-                      "control: a truncated compiler report is refused"))
+                  (is (and (some? (get run :exit)) (not= 0 (get run :exit))
+                           (includes? (get run :stderr) "malformed OCaml report: missing record for internal/types.ml"))
+                      (str "control: a truncated compiler report is refused: " (get run :stderr))))
                 (k/box e ["append" snapshot "\n; A changed snapshot.\n" "1"])
-                (is (= 1 (get (host e c out) :exit)) "control: a changed snapshot is refused")))))))))
+                (let [run (host e c out) said (get run :stdout)]
+                  (is (and (= 1 (get run :exit)) (includes? said "FAIL inputs: external run-source snapshots match the live repository")
+                           (includes? said "string.sexp") (ends-with? said " checks, 1 failures\n"))
+                      (str "control: a changed snapshot is refused: " said)))))))))))
