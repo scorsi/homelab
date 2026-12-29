@@ -75,8 +75,9 @@ that is named twice is refused where it is met, and a refusal of the reader has 
     scenarios name are public**. Nothing else is narrower for it: its scenarios name the
     packages of the workspace and the two contents of the request [as every scenario
     does](planning.md#asking-the-package-manager), since a package that is named is
-    checked for no visibility. What they place of their own directory comes from [the copy
-    of the workspace](planning.md#what-the-request-gives).
+    checked for no visibility. What they place of their own directory comes from [a copy
+    of the workspace](planning.md#what-the-request-gives) that names it: its fixtures, or,
+    for a directory of the root, the entry that it is.
   - **Without a build file, `NAME` stands where the product does in a namespace**: the
     namespace `NAME.a.b` of its scenarios is `tests/modules/a/b.sexp` of its directory,
     private to it, and no other file. `NAME` is then the name of no product and of no
@@ -488,21 +489,61 @@ the environment.
 | a file | `:path`, `:target`, `:artifact` | The artifact named `:artifact`, a string, of the target of the label `:target`, at `:path`, with the executable flag that the artifact has. |
 | a directory | `:directory`, `:target` | Every artifact of the target of the label `:target`, in `:directory`, each under its own name with its own executable flag. |
 | a root | `:directory`, `:packages`, `:platform` | The root that `hlab-package` installs from the candidate of the packages of `:packages`, a vector of one or more labels, each once, for `:platform`, as the directory `:directory`. |
-| the workspace | `:directory`, `:request` | With `:request` being `:workspace`: [a copy of the workspace of the request](planning.md#what-the-request-gives), as the directory `:directory`: each regular file under its root, at its path there, with its owner-execute bit. |
+| the workspace | `:directory`, `:request`, `:projects`, `:entries`, `:fixtures` | With `:request` being `:workspace`: [a copy of what the content names of the workspace of the request](#what-a-copy-names), as the directory `:directory`: each regular file of it, at its path from the root of the workspace, with its owner-execute bit. |
 | the build configuration | `:path`, `:request` | With `:request` being `:build-config`: the bytes of the [build configuration of the request](planning.md#what-the-request-gives), at `:path`. |
 
 - `:path` is never `.`. `:directory` may be `.`, the root of the environment; **a root at `.`
   is the only content of its environment**.
 - A target is named by its whole label, also in the project of the test file. The artifacts of
   a target are what [`hlab-build`](planning.md#asking-the-build-engine) reports for it: its
-  exports. A fixture is an export of a `files` target; compiled tooling for tests is an export
-  of a target of a testkit.
+  exports. Compiled tooling for tests is an export of a target of a testkit. **A fixture
+  reaches an environment in one of two ways**: as an export of a `files` target, placed as
+  an artifact by a file or a directory content, each file under its base name; or under its
+  name, a file or a tree, by [a copy](#what-a-copy-names).
 - **A scenario names no path of the workspace**: what an environment holds comes from the build
-  graph, from a candidate, or from the request, whole.
+  graph, from a candidate, or from the request, by names.
 - **The two contents of the request** are for a scenario that makes a tool of the homelab
   work on a workspace, as one that makes the engine build (TEST-ADR-0002, "Contents",
   "Toolchains"). Other contents may place files inside the directory of a copy, at paths that
   the copy does not hold: a fixture project beside the real ones.
+
+#### What a copy names
+
+**A copy holds what its content names, and nothing else**: no word means the whole workspace,
+and what is not named is never opened for a copy. The three lists are required; one that
+names nothing is written `[]`, and a content whose three lists are empty is refused.
+
+| Key | Value | Names |
+|---|---|---|
+| `:projects` | a vector of names, each once | Projects of the workspace, each by the name that [the index](#projects-and-the-index) has for it: its directory `LAYER/NAME`, whole. |
+| `:entries` | a vector of entry names, each once | Entries of the root of the workspace, each by its name: a file, as `README.md`; or a directory, whole, as `third-party`. **A layer is an entry**: `system` is every project of the layer, and whatever else the directory holds. |
+| `:fixtures` | a vector of entry names, each once | Fixtures of the directory of the test file, each by its name: `NAME` is the entry `fixtures/NAME` of that directory, a file or a directory, whole. |
+
+- An **entry name** is 1 to 255 bytes, none of them NUL or `/`, and none of `.`, `..` and
+  `.git`.
+- **A fixture is named by convention, as a namespace is**: `fixtures/` of the directory of a
+  test file holds its fixtures, as `tests/modules/` holds its scenario namespaces. A scenario
+  names the fixtures of its own test file's directory alone; what it reads of another
+  project comes with that project. `fixtures` is a real directory there: [a link, or a
+  file, at that name is refused](planning.md#how-a-copy-is-read).
+- **Each thing is named once in a content**: a project that lies in a layer which `:entries`
+  names, and a fixture that lies in a project or in an entry which the content names, are
+  refused by [planning](planning.md#what-the-request-gives), which reads the workspace.
+- **A file is an input of every run whose copy holds it, whatever named it.** A fixture is
+  held by the scenarios that name it, and by every scenario that names its project or its
+  layer: an edit of it runs them all again.
+- **A scenario that needs every project names the layers**, and says why in the document of
+  its rows. It then holds the fixtures, the scenario namespaces and the documents of every
+  project of them. A layer that is added, and an entry of the root that is added, is in no
+  copy until a content names it.
+- <a id="the-seed-is-in-no-copy"></a>**No scenario that is asked with the workspace names
+  the entry `bootstrap`.** The seed makes a first engine and is outside the test path
+  (HOMELAB-ADR-0011): its scripts, its test file, its scenario namespaces and its fixtures
+  are an input of no run whose pass is kept. A scenario that is about the seed itself is
+  `:by-name`, and names it. A review holds a test file to this; nothing of the command knows
+  the name.
+- What is named is read as it is in the workspace: a file that the version control ignores,
+  inside a project or an entry that is named, is copied with the rest.
 
 ### Checks
 
@@ -547,8 +588,11 @@ an environment from 1.
 | `:environments` | not a map whose keys are strings and whose values are vectors | `expected a map from names of environments to vectors of contents` |
 | `:environments` | a key that is no name | `"NAME" is not the name of an environment` |
 | `:environments` | the key `log` or `clock` | `"NAME" is a name that the runner hands itself` |
-| `:environments` | a content that is not a map of one of the five shapes | `environment "NAME": content N: expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform; or :directory and :request; or :path and :request` |
-| `:environments` | `:request` that is not `:workspace` beside `:directory`, or not `:build-config` beside `:path` | `environment "NAME": content N: expected :request :workspace with :directory, or :request :build-config with :path` |
+| `:environments` | a content that is not a map of one of the five shapes | `environment "NAME": content N: expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform; or :directory, :request, :projects, :entries and :fixtures; or :path and :request` |
+| `:environments` | `:request` that is not `:workspace` beside `:directory` and the three lists, or not `:build-config` beside `:path` | `environment "NAME": content N: expected :request :workspace with :directory and its three lists, or :request :build-config with :path` |
+| `:environments` | `:projects`, `:entries` or `:fixtures`, in that order, that is not a vector of strings, each once | `environment "NAME": content N: KEY: expected a vector of names, each once` |
+| `:environments` | a string of `:projects` that is no name; of `:entries` or of `:fixtures` that is no entry name: the first, the lists in that order | `environment "NAME": content N: "TEXT" is not the name of a project`, `… of an entry of the root`, `… of a fixture` |
+| `:environments` | a copy whose three lists are empty | `environment "NAME": content N: a copy of the workspace names nothing` |
 | `:environments` | a path that is no environment path, or `:path` that is `.` | `environment "NAME": content N: "PATH" is not a path of a file` or `… is not a path of a directory` |
 | `:environments` | a label that is not one | `environment "NAME": content N: "TEXT" is not a label` |
 | `:environments` | an artifact name that is empty, `.`, `..`, or holds `/` or NUL | `environment "NAME": content N: "TEXT" is not the name of an artifact` |
@@ -563,7 +607,9 @@ an environment from 1.
   is no vector of strings is the text of `:packages`.
 - In `:limits`, an integer above the largest is not in its range: the one text of the field.
 - What needs the build graph is checked by [planning](planning.md#checks): that a target
-  exists and exports the artifact, that two contents do not meet at one path.
+  exists and exports the artifact, that two contents do not meet at one path. What needs the
+  workspace too: that [what a copy names](planning.md#what-the-request-gives) is there, each
+  thing once.
 
 ### Diagnostics
 

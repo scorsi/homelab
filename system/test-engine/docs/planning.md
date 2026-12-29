@@ -375,7 +375,7 @@ given the same inputs and has no key.
   a file that is not executable has the mode `0644`, an executable one `0755`, a file of bytes
   `0644`. **What `hlab-package` installed keeps the modes that it gave**, directories and
   files: "as installed", in the table.
-- **The host paths** are, each resolved with its symbolic links followed, and in bytewise order
+- <a id="the-host-paths"></a>**The host paths** are, each resolved with its symbolic links followed, and in bytewise order
   without repetition: the workspace, the store, the engine's index, the index of passes, the
   scratch directory, the work directory, the output directory, the directory of the trace, and
   each `hidden-path` of the configuration. **The roots of the toolchains are not among them**:
@@ -397,56 +397,139 @@ given the same inputs and has no key.
 
 ### What the request gives
 
-
 Two contents come from the request itself, for a scenario that makes a tool of the homelab work
 on a workspace (TEST-ADR-0002, "Contents").
 
 **The copy of the workspace**, `:request :workspace`:
 
-- It holds each regular file under the root of the workspace, at its path from the root, with
-  its owner-execute bit, and the directories that lead to one. **An entry named `.git` is left
-  out, whatever it is and at any depth**: a directory, or the file that a worktree of Git has
-  there. An empty directory is not copied.
-- **The command reads the workspace once for a request, as the first act of P5, before the
-  engine is run for any project**, when a scenario asked has such a content: it opens the
+- **It holds what [the content names](test-files.md#what-a-copy-names), and no other file of
+  the workspace**: each regular file under a project, under an entry of the root or under a
+  fixture that is named, at its path from the root of the workspace, with its owner-execute
+  bit, and the directories that lead to one. An entry of the root that is a file is that file.
+  **An entry named `.git` is left out, whatever it is and at any depth**: a directory, or the
+  file that a worktree of Git has there. An empty directory is not copied.
+- <a id="what-a-copy-reads"></a>**Nothing that a content does not name is opened, listed
+  below its entry of the root, hashed or placed for a copy.** That is the whole of the
+  claim, and it is of the copy: [the index of projects](test-files.md#projects-and-the-index)
+  lists the workspace by its own rule, and so do the engine and the package manager that the
+  request starts.
+- <a id="how-a-copy-is-read"></a>**A copy is read component by component, from the open root
+  of the workspace, and no symbolic link is followed at any of them.** Each component is
+  reached from the directory before it, which is open:
+  - **Its kind is looked at before anything of it is read**, twice: by its name, without
+    following a link (`newfstatat`), and, once it is opened, on what was opened (`fstat`),
+    which must be what the name showed, by its device and its file number. **An entry that
+    is seen to be neither a directory nor a regular file is never opened.** What replaced an
+    entry since its first look may be opened, as below, and is refused before a byte of it
+    is read: a file is read only after the second look, and a directory listed only after it.
+  - It is opened with `openat2`, `RESOLVE_BENEATH` and `RESOLVE_NO_SYMLINKS`: a directory
+    with `O_DIRECTORY`, a file to read and without blocking, `O_NONBLOCK`, so that a pipe put
+    at its name since the first look is opened, found to be no regular file by the second,
+    and never waited for. **The call is the copy's own**: it does not ask `RESOLVE_NO_XDEV`,
+    which [a removal](runs.md#links-and-replaced-entries) asks and keeps.
+  - <a id="the-root-that-is-read"></a>**The root is one directory for the whole request**: the
+    workspace is resolved once, with its links followed, and [what a copy would
+    take](#what-a-copy-would-take) is looked for against that path. The path is then opened as
+    a directory alone, its last component not followed, and must be the directory that was
+    there before that refusal was looked for, by its device and its file number: otherwise
+    `error system WORKSPACE: changed while the workspace was read`, before any name is looked
+    up. Every content of the request is read from it.
+  - a project is reached by the two components that the index has for it, `LAYER` then
+    `NAME`; an entry of the root by its one name; a fixture by the components of the directory
+    of its test file, then `fixtures`, then its name;
+  - **each component that leads to what is named is a real directory**, `fixtures` included,
+    and what is named is a real directory or a regular file;
+  - below what is named, each directory is opened from its parent, which stays open, and
+    listed to its end. **An entry that is replaced between its first look and its opening**
+    is the failure of the opening, "Too many levels of symbolic links" for a link, or of the
+    second look, `error system PATH: changed while the workspace was read`: never a read
+    elsewhere.
+  - **What the claim does not cover**: a mount under what is named is entered, and a file with
+    several names is read by the one that was listed. Whoever keeps a workspace keeps those
+    out of what scenarios name.
+- **A scenario fails on a file that it reads without copying it**: a path of the workspace
+  that no content names is not in the copy, and the workspace of the request is [a host
+  path](#the-host-paths), which a backend hides. No scenario passes on a file of the
+  workspace that its key does not hold. The same bytes may reach a run by another input,
+  which its key holds too: a namespace of its closure, an artifact that was built from
+  them. What of the host an environment sees beside that is [the host paths](#the-host-paths)'
+  to say.
+- **The command reads what the copies name once for a request, as the first act of P5, before
+  the engine is run for any project**, when a scenario asked has such a content: it opens the
   store, puts each file in it (`Store.put_file`, of [a file of its
-  own](#the-file-that-the-store-is-given)), keeps its reference, and closes the store.
-  The copy is materialized from the store, as an artifact is: what a run gets is what was read
-  then, whatever the workspace has become. The read comes before the engine because the
-  engine refuses a store or a scratch root inside its workspace in its own words: the third
-  refusal below would never be seen.
+  own](#the-file-that-the-store-is-given)), keeps its reference, and closes the store. A file
+  that several contents hold is read once. The copy is materialized from the store, as an
+  artifact is: what a run gets is what was read then, whatever the workspace has become.
 - **Each file is an input of the run, in its key by its reference**: such a run is made again
-  when any file of the workspace changes, the toolchain catalog and the pins among them, as an
-  acceptance suite that archives the workspace is run again for any change.
+  when a file of what its content names changes, **whatever named it**: a copy that names a
+  layer holds the fixtures and the scenario namespaces of every project of the layer, and is
+  made again when one of them changes.
 - For [check 3](#checks), a copy holds the path of each of its files and nothing else: another
   content may place a file inside its directory, at a path that the copy does not hold.
-- Refusals, of the code `test`, by the first case that applies, in the order of the table:
-
-  | # | Case | Text after `scenario NAME: ` | Located at the `defscenario` of |
-  |---|---|---|---|
-  | 1 | `--store`, `--index`, `--scratch` or the directory of `--trace` is the workspace or lies inside it, in that order | `the workspace holds --NAME PATH, which a copy would take` | the first scenario asked that has the content, in bytewise order of labels |
-  | 2 | an entry that is neither a directory nor a regular file, a symbolic link included: the first in bytewise order of paths | `the workspace holds PATH, which is neither a file nor a directory` | the same |
-  | 3 | a file whose path is no [environment path](../../test-runner/docs/formats.md#names) once under the directory of a content: the scenarios in bytewise order of labels, their environments in bytewise order of names, the contents of one in their order, the files in bytewise order of paths | `the workspace holds PATH, which is no path of an environment` | the scenario whose content makes it so: the same file may fit under one directory and not under a longer one |
-
-  - **Every case of a row is looked for before the next row**: an option, then every entry of
-    the workspace, then the paths.
-  - `PATH` of rows 2 and 3 is the path from the root of the workspace. `PATH` of row 1 is the
-    path that the option resolved to, the directory of the trace for `--trace`.
+- <a id="what-a-copy-would-take"></a>**Before any name is looked up**, one refusal, of the code
+  `test`, for the whole request: `--store`, `--index`, `--scratch` or the directory of
+  `--trace` is the workspace or lies inside it, in that order. It is located at the
+  `defscenario` of the first scenario asked that has a copy, in bytewise order of labels, and its text after
+  `scenario NAME: ` is `the workspace holds --NAME PATH, which a copy would take`, whatever
+  the contents name. `PATH` is the path that the option resolved to, the directory of the trace
+  for `--trace`.
   - **For `--trace`, two directories are looked at**, in this order: the one that the file is
     named in, and the one of the file that it resolves to, since the file of the trace may
     be a link, which the engine follows. When it resolves to the workspace itself, `PATH` is
     the workspace.
-  - **Row 1 is on resolved paths, of what exists**: an index or a scratch root that is not
+  - **It is on resolved paths, of what exists**: an index or a scratch root that is not
     there yet is resolved by the longest part of its path that exists, with the rest after it.
     **A symbolic link that leads to nothing yet is followed to where it leads**, since what
     is written at its name appears there, and a `..` after a part that does not exist takes
     that part away.
-  - **A scratch root that holds the workspace is not of row 1**: a copy takes nothing of it.
+  - **A scratch root that holds the workspace is not refused here**: a copy takes nothing of it.
     It is the engine's refusal alone, in the engine's words, of the code `build`, and comes
     after the copy.
-  - **A file that cannot be read is `error system PATH: ` and the system's message**, `PATH`
-    under the root of the workspace as the request gave it. Another failure of the system
-    while the workspace is read is the same line.
+  - It comes before the engine because the engine refuses a store or a scratch root inside its
+    workspace in its own words.
+- Refusals, of the code `test`, located at the `defscenario`, `SCENARIO`. The scenarios are
+  taken in bytewise order of their labels, their environments in bytewise order of names,
+  the contents of one in their order, `N` counting them from 1; in a content, `:projects`,
+  then `:entries`, then `:fixtures`, each in the order written. `PATH` and `WHERE` are paths
+  from the root of the workspace; `WHERE` is the directory of the test file.
+
+  **First, each name is looked up, from the root down, and the first component at fault
+  refuses**:
+
+  | # | For | The component | Text after `SCENARIO: scenario NAME: environment "E": content N: ` |
+  |---|---|---|---|
+  | 1 | a project | no project of the index has the name | `the workspace has no project "NAME"` |
+  | 2 | a project | `LAYER`, or the directory of the project, is not there any more | `the workspace has no directory PATH` |
+  | 3 | an entry of the root | the root does not hold the name | `the root of the workspace has no entry "NAME"` |
+  | 4 | a fixture | a component of `WHERE` is not there any more | `the workspace has no directory PATH` |
+  | 5 | a fixture | `WHERE` holds no entry `fixtures` | `WHERE has no fixtures directory` |
+  | 6 | a fixture | `WHERE/fixtures` is there and is no directory: a regular file, a link, anything else | `WHERE/fixtures is not a directory` |
+  | 7 | a fixture | `WHERE/fixtures`, a directory, empty or not, does not hold the name | `WHERE/fixtures has no entry "NAME"` |
+  | 8 | any | a component that leads to what is named is there and is no directory: `LAYER`, a component of `WHERE`; or the directory of a project is there and is a regular file | `PATH is not a directory` |
+  | 9 | any | what is named is neither a directory nor a regular file: a link, a pipe, a socket, a device | `the workspace holds PATH, which is neither a file nor a directory` |
+
+  **Then, once every name of every scenario asked is found:**
+
+  | # | Case | Text after the same prefix |
+  |---|---|---|
+  | 10 | a project that lies in a named entry; a fixture that lies in a named project or in a named entry, of the same content | `"NAME" lies in "OTHER", which the content names too` |
+  | 11 | under what is named, an entry that is neither a directory nor a regular file, a symbolic link included: the first in bytewise order of paths | `the workspace holds PATH, which is neither a file nor a directory` |
+  | 12 | a file whose path is no [environment path](../../test-runner/docs/formats.md#names) once under the directory of the content: the first in bytewise order of paths | `the workspace holds PATH, which is no path of an environment` |
+
+  - **Rows 1 to 9 are looked for over every scenario asked before row 10, row 10 over every
+    scenario before row 11, and row 11 before row 12.** For one name the components are taken
+    from the root down: a `LAYER` that is a link is row 8, whatever lies behind it.
+  - **A fixture that is named and is a directory without a file gives the copy nothing, and
+    is no refusal**, as an empty directory under what is named. A name that is asked of an
+    empty `fixtures` is row 7. A `fixtures` that no content of the request asks anything of
+    is not looked at.
+  - Rows 2 and 4 are of a workspace that changed since the index was built: a project, or
+    the directory of a test file, that planning found and that is gone when it is copied.
+  - A name is looked up without following a link. A failure of a look, or of a listing, for
+    another reason than an entry that is not there is `error system PATH: ` and the system's
+    message, `PATH` under the root of the workspace as the request gave it.
+  - **A file that cannot be read is `error system PATH: ` and the system's message.** Another
+    failure of the system while the workspace is read is the same line.
   - <a id="the-file-that-the-store-is-given"></a>**The command reads each file itself, into
     `WORK/requests/workspace-file`, and gives that file to the store.** The store's own
     message names no path, and does not tell a file that it could not read from a failure of
@@ -454,7 +537,8 @@ on a workspace (TEST-ADR-0002, "Contents").
     what the store hashes is what the command read, without following a link. The file is
     written again for each file of the workspace, one at a time, and removed when the read
     ends, however it ends: the cost is that the bytes of a file are written twice, not a
-    second workspace on the disk. A failure to write it is `error system` with its path.
+    second workspace on the disk. A failure to write it or to remove it is `error system` with
+    its path; after another failure, that one alone is told.
   - A failure of the store is `error store` and its message, a failure to read the command's
     own file included: `error store put file: ` and what follows. **`store-corrupt` is what
     the opening of the store gives**, when the instance itself is damaged; a put finds none,
@@ -478,15 +562,15 @@ on a workspace (TEST-ADR-0002, "Contents").
   changes what they produce, a `toolchain-root` or an `environment` line that leaves an
   artifact or a package node with another reference, changes the key of every run that takes
   that artifact in. A line that leaves every reference as it was, a limit of the evaluation
-  for one, changes the keys of the runs that are given the file, and no other when the file
-  is outside the workspace.
+  for one, changes the keys of the runs that are given the file, and no other when no copy
+  names the file.
 - **What the lines name is not in the key**: what a toolchain root holds, and what the
   directories of an `environment PATH` hold. The first is its installer's to keep, as for a
   build; a scenario whose verdict depends on the second beyond the base system is
   [`:by-name`](test-files.md#how-a-scenario-is-asked).
-- **A build configuration that lies inside the workspace is also a file of the copy**: the
-  copy holds each regular file, and keys it, that one as any other. Kept there, a change
-  of it runs again every scenario that has a copy, given the configuration or not.
+- **A build configuration that lies under what a copy names is also a file of that copy**,
+  which keys it as any other. Kept there, a change of it runs again every scenario that has
+  the copy, given the configuration or not.
 - **That a run has it, and at which path, is in the key too.** A scenario that loses the
   content, or places it elsewhere, is another run.
 - It names paths of the host: the roots of the toolchains, and what its `environment` lines
@@ -495,8 +579,8 @@ on a workspace (TEST-ADR-0002, "Contents").
 
 **The toolchains are in no content.** They are the host's, as for a build: the configuration
 above locates them, an environment sees them where the host has them, and no key holds
-anything of them but what the copy of a workspace carries, its catalog and its pins, which the
-engine that builds there checks against the roots.
+anything of them but what a copy carries of the catalog and the pins, which the engine that
+builds there checks against the roots.
 
 A failure of materialization ends the request, after the run directory is removed:
 

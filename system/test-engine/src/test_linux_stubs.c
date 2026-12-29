@@ -185,14 +185,18 @@ CAMLprim value hte_open_directory(value path) {
     return Val_int(fd);
 }
 
-static value open_below(value directory, value path, uint64_t flags) {
+static value open_resolving(value directory, value path, uint64_t flags, uint64_t resolve) {
     struct open_how how = {
         .flags = flags | O_CLOEXEC,
-        .resolve = RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_XDEV,
+        .resolve = RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | resolve,
     };
     int fd = syscall(SYS_openat2, Int_val(directory), String_val(path), &how, sizeof how);
     if (fd < 0) caml_uerror("openat2", path);
     return Val_int(fd);
+}
+
+static value open_below(value directory, value path, uint64_t flags) {
+    return open_resolving(directory, path, flags, RESOLVE_NO_XDEV);
 }
 
 CAMLprim value hte_open_directory_at(value directory, value name) {
@@ -206,6 +210,12 @@ CAMLprim value hte_open_directory_path_at(value directory, value name) {
 CAMLprim value hte_open_beneath(value directory, value path, value read) {
     /* O_NONBLOCK: a FIFO is opened, not waited for. */
     return open_below(directory, path, Bool_val(read) ? O_RDONLY | O_NONBLOCK : O_PATH);
+}
+
+CAMLprim value hte_open_entry_at(value directory, value name, value is_directory) {
+    /* O_NONBLOCK: a FIFO put there since the entry was looked at is opened, not waited for. */
+    return open_resolving(directory, name,
+                          O_RDONLY | (Bool_val(is_directory) ? O_DIRECTORY : O_NONBLOCK), 0);
 }
 
 CAMLprim value hte_open_no_follow(value path) {
@@ -270,6 +280,16 @@ CAMLprim value hte_identity_at(value directory, value name) {
     struct stat st;
     look_at(directory, name, &st);
     return identity_of(&st);
+}
+
+CAMLprim value hte_look_at(value directory, value name) {
+    struct stat st;
+    look_at(directory, name, &st);
+    value found = caml_alloc_small(3, 0);
+    Field(found, 0) = Val_int(st.st_mode);
+    Field(found, 1) = Val_long(st.st_dev);
+    Field(found, 2) = Val_long(st.st_ino);
+    return found;
 }
 
 CAMLprim value hte_mode_at(value directory, value name) {

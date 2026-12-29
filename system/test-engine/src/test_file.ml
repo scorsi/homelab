@@ -8,7 +8,12 @@ type content =
   | File of { path : string; target : string; artifact : string }
   | Directory of { directory : string; target : string }
   | Root of { directory : string; packages : string list; platform : string }
-  | Workspace of { directory : string }
+  | Workspace of {
+      directory : string;
+      projects : string list;
+      entries : string list;
+      fixtures : string list;
+    }
   | Build_config of { path : string }
 
 type asked = With_workspace | By_name
@@ -52,6 +57,9 @@ let is_artifact_name text =
   not (String.exists (fun c -> c = '/' || c = '\000') text)
 
 let is_test_name text = is_artifact_name text && String.length text <= 255
+
+(* What a copy names in the root of the workspace or in [fixtures]: what Git keeps is in no copy. *)
+let is_entry_name text = is_test_name text && text <> ".git"
 
 let test_field test =
   let escaped = Buffer.create (String.length test) in
@@ -104,12 +112,16 @@ let entries budget = function
       if List.compare_lengths entries bindings = 0 then entries else []
   | _ -> []
 
+(* The strings of a vector that holds nothing else; nothing for another value. *)
 let strings budget = function
   | V.Vector (items, _) ->
       let items = V.Vector.to_list budget items in
       let texts = List.filter_map (function V.String text -> Some text | _ -> None) items in
-      if List.compare_lengths texts items = 0 then texts else []
-  | _ -> []
+      if List.compare_lengths texts items = 0 then Some texts else None
+  | _ -> None
+
+let is_each_once texts =
+  List.compare_lengths (List.sort_uniq String.compare texts) texts = 0
 
 let quoted budget text = Sexp_printer.to_string budget (V.String text)
 
@@ -120,7 +132,11 @@ let content budget ~where value =
   let is_directory text = check is_directory_path text " is not a path of a directory" in
   let is_requested request name =
     if not (V.equal budget request (keyword name)) then
-      refuse "expected :request :workspace with :directory, or :request :build-config with :path" in
+      refuse "expected :request :workspace with :directory and its three lists, \
+              or :request :build-config with :path" in
+  let names key value = match strings budget value with
+    | Some names when is_each_once names -> names
+    | Some _ | None -> refuse (Printf.sprintf ":%s: expected a vector of names, each once" key) in
   match entries budget value with
   | ["artifact", V.String artifact; "path", V.String path; "target", V.String target] ->
       check is_file_path path " is not a path of a file";
@@ -131,26 +147,36 @@ let content budget ~where value =
       is_directory directory;
       is_target target;
       Directory {directory; target}
-  | ["directory", V.String directory; "request", request] ->
+  | ["directory", V.String directory; "entries", entries; "fixtures", fixtures;
+     "projects", projects; "request", request] ->
       is_requested request "workspace";
+      let projects = names "projects" projects in
+      let entries = names "entries" entries in
+      let fixtures = names "fixtures" fixtures in
+      List.iter (fun name -> check is_name name " is not the name of a project") projects;
+      List.iter (fun name -> check is_entry_name name " is not the name of an entry of the root")
+        entries;
+      List.iter (fun name -> check is_entry_name name " is not the name of a fixture") fixtures;
+      if projects = [] && entries = [] && fixtures = [] then
+        refuse "a copy of the workspace names nothing";
       is_directory directory;
-      Workspace {directory}
+      Workspace {directory; projects; entries; fixtures}
   | ["path", V.String path; "request", request] ->
       is_requested request "build-config";
       check is_file_path path " is not a path of a file";
       Build_config {path}
   | ["directory", V.String directory; "packages", packages; "platform", V.String platform] ->
       is_directory directory;
-      let written = strings budget packages in
-      let packages = List.sort_uniq String.compare written in
-      if packages = [] || List.compare_lengths packages written <> 0 ||
-         not (List.for_all is_label packages) then
+      let written = Option.value (strings budget packages) ~default:[] in
+      if written = [] || not (is_each_once written && List.for_all is_label written) then
         refuse "expected one or more labels of packages, each once";
+      let packages = List.sort String.compare written in
       check is_platform platform " is not a platform";
       Root {directory; packages; platform}
   | _ ->
       refuse "expected :path, :target and :artifact; or :directory and :target; \
-              or :directory, :packages and :platform; or :directory and :request; \
+              or :directory, :packages and :platform; \
+              or :directory, :request, :projects, :entries and :fixtures; \
               or :path and :request"
 
 let environments budget value =
@@ -191,7 +217,7 @@ let limits budget value =
   | _ -> refuse ()
 
 let tests budget value =
-  let tests = strings budget value in
+  let tests = Option.value (strings budget value) ~default:[] in
   if tests = [] then invalid "field :tests: expected a vector of one or more names of tests";
   List.iter (fun test ->
       if not (is_test_name test) then

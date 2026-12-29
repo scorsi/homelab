@@ -29,12 +29,15 @@ external open_directory_path_at : Unix.file_descr -> string -> Unix.file_descr
   = "hte_open_directory_path_at"
 external open_beneath : Unix.file_descr -> string -> read:bool -> Unix.file_descr
   = "hte_open_beneath"
+external open_entry_at : Unix.file_descr -> string -> directory:bool -> Unix.file_descr
+  = "hte_open_entry_at"
 external open_no_follow : string -> Unix.file_descr = "hte_open_no_follow"
 external rename_at : Unix.file_descr -> string -> Unix.file_descr -> string -> unit
   = "hte_rename_at"
 external names : Unix.file_descr -> string list = "hte_names"
 external identity : Unix.file_descr -> int * int = "hte_identity"
 external identity_at : Unix.file_descr -> string -> int * int = "hte_identity_at"
+external look_at : Unix.file_descr -> string -> int * int * int = "hte_look_at"
 external mode_at : Unix.file_descr -> string -> int = "hte_mode_at"
 external chmod_at : Unix.file_descr -> string -> int -> unit = "hte_chmod_at"
 external make_directory_at : Unix.file_descr -> string -> int -> unit = "hte_make_directory_at"

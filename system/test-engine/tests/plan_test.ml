@@ -1170,8 +1170,9 @@ let materialization_error code message = function
   | Error (actual_code, actual_message) ->
     text (code ^ " " ^ message) (actual_code ^ " " ^ actual_message)
 
-let workspace_content directory =
-  Printf.sprintf "{:directory %S :request :workspace}" directory
+let workspace_content ~entries directory =
+  Printf.sprintf "{:directory %S :request :workspace :projects [] :entries [%s] :fixtures []}"
+    directory (list_text entries)
 
 let configuration_content path =
   Printf.sprintf "{:path %S :request :build-config}" path
@@ -1205,7 +1206,10 @@ let request_snapshot directory f handle =
   let into = if directory = "." then "environments/box" else "environments/box" / directory in
   let injected = if directory = "." then "system/injected/build.sexp" else directory / "system/injected/build.sexp" in
   let copy = request_fixture f
-      [workspace_content directory; file_content injected "data"; configuration_content "host/config"] in
+      [workspace_content directory
+         ~entries:[".visible"; "bootstrap"; "empty"; "foundation"; "group-only"; "launch"; "system";
+                   "toolchains.sexp"];
+       file_content injected "data"; configuration_content "host/config"] in
   let workspace = f.request.workspace in
   List.iter (fun path -> mkdir (workspace / path))
     ["empty"; "bootstrap"; "bootstrap/pins"; ".visible"];
@@ -1309,8 +1313,10 @@ let request_snapshot directory f handle =
 let request_key_changes () =
   List.iter (fun (name, mutate) ->
     with_fixture name (fun f ->
-      ignore (request_fixture f [workspace_content "checkout"; configuration_content "config"]);
-      let payload = f.request.workspace / "input" in
+      ignore (request_fixture f
+        [workspace_content "checkout" ~entries:["data"]; configuration_content "config"]);
+      mkdir (f.request.workspace / "data");
+      let payload = f.request.workspace / "data/input" in
       write payload "old bytes";
       script f [normal_report "omega"; normal_report "omega"];
       store f (fun _ ->
@@ -1321,7 +1327,7 @@ let request_key_changes () =
         let call = build f "omega" "omega.report" ["tool:run"] in
         commands f [call; call])))
     ["workspace edit changes the run key", (fun _ path -> write path "new bytes");
-     "workspace addition changes the run key", (fun f _ -> write (f.request.workspace / "added") "new file");
+     "workspace addition changes the run key", (fun f _ -> write (f.request.workspace / "data/added") "new file");
      "workspace removal changes the run key", (fun _ path -> Unix.unlink path);
      "workspace owner-execute change changes the run key", (fun _ path -> Unix.chmod path 0o744)];
   with_fixture "build configuration alone changes the run key and causes no workspace copy" (fun f ->
@@ -1371,7 +1377,9 @@ let reject_request_read ?project_index ?(labels = ["omega:later"]) ?(before_engi
   check "planning left output" (directory_names (f.directory / "out") = [])
 
 let workspace_refusals () =
-  let copy f = ignore (request_fixture f [workspace_content "checkout"]) in
+  let copy ?(entries = ["system"]) f =
+    ignore (request_fixture f [workspace_content "checkout" ~entries]) in
+  let refused f message = later_error f ({|environment "box": content 1: |} ^ message) in
   with_fixture "workspace refuses a trace symlink into it before publishing any blob" (fun f ->
     copy f;
     let trace_directory = f.request.workspace / "local-traces" in
@@ -1399,35 +1407,38 @@ let workspace_refusals () =
     no_run f);
   with_fixture "workspace refuses the first special entry at the first asking scenario" (fun f ->
     copy f;
-    let declare name = scenario ~env:(environment [workspace_content "checkout"]) name "omega.cases" in
+    let copy = workspace_content "checkout" ~entries:["a"] in
+    let declare name = scenario ~env:(environment [copy]) name "omega.cases" in
     declarations f "omega" [declare "later"; declare "early"];
     mkdir (f.request.workspace / "a");
-    Unix.mkfifo (f.request.workspace / "z-fifo") 0o600;
+    Unix.mkfifo (f.request.workspace / "a/z-fifo") 0o600;
     Unix.symlink "missing" (f.request.workspace / "a/link");
     store f (fun _ ->
       reject_request_read ~labels:["omega:later"; "omega:early"] f
-        (located f "omega" 3 "early" "the workspace holds a/link, which is neither a file nor a directory")));
+        (located f "omega" 3 "early"
+          {|environment "box": content 1: the workspace holds a/link, which is neither a file nor a directory|})));
   with_fixture "workspace refuses a FIFO rather than opening it" (fun f ->
-    copy f;
+    copy f ~entries:["a-fifo"];
     Unix.mkfifo (f.request.workspace / "a-fifo") 0o600;
     store f (fun _ ->
       reject_request_read f
-        (later_error f "the workspace holds a-fifo, which is neither a file nor a directory")));
+        (refused f "the workspace holds a-fifo, which is neither a file nor a directory")));
   with_fixture "workspace path is checked after prefixing its placement directory" (fun f ->
     let directory = String.concat "/" (List.init 15 (fun _ -> String.make 255 'a'))
         ^ "/" ^ String.make 160 'b' in
     check "fixture placement is 4000 bytes" (String.length directory = 4000);
-    ignore (request_fixture f [workspace_content directory]);
+    ignore (request_fixture f [workspace_content directory ~entries:["a"]]);
     write (f.request.workspace / "a") "short file";
     store f (fun _ ->
-      reject_request_read f (later_error f "the workspace holds a, which is no path of an environment")));
+      reject_request_read f (refused f "the workspace holds a, which is no path of an environment")));
   with_fixture "workspace refuses a regular file whose name is not UTF-8" (fun f ->
-    copy f;
-    let name = "bad-\xff" in
+    copy f ~entries:["dir"];
+    mkdir (f.request.workspace / "dir");
+    let name = "dir/bad-\xff" in
     write (f.request.workspace / name) "regular file\n";
     store f (fun _ ->
       reject_request_read f
-        (later_error f ("the workspace holds " ^ name ^ ", which is no path of an environment"))));
+        (refused f ("the workspace holds " ^ name ^ ", which is no path of an environment"))));
   List.iter (fun (option, primary) ->
     with_fixture ("workspace refuses contained --" ^ option) (fun f ->
       copy f;
@@ -1456,7 +1467,7 @@ let workspace_refusals () =
       reject_request_read f (later_error f
         ("the workspace holds --trace " ^ Filename.dirname f.request.trace ^ ", which a copy would take"))));
   with_fixture "workspace directory read failure names its path" (fun f ->
-    copy f;
+    copy f ~entries:["a-unreadable"];
     let path = f.request.workspace / "a-unreadable" in
     mkdir path;
     let project_index = index f in
@@ -1468,7 +1479,7 @@ let workspace_refusals () =
       store f (fun _ ->
         reject_request_read ~project_index f ("error system " ^ path ^ ": Permission denied\n"))));
   with_fixture "workspace regular file open failure names its path" (fun f ->
-    copy f;
+    copy f ~entries:["001-unreadable"];
     let path = f.request.workspace / "001-unreadable" in
     write path "unreadable file\n";
     Unix.chmod path 0;
@@ -1506,10 +1517,10 @@ let request_collisions () =
         reject ~stdout:"hit fixture\n" f ["omega:later"] (later_error f message)
           [build f "omega" "omega.report" ["tool:files"; "tool:run"]])))
     ["workspace file cannot be placed twice",
-       [workspace_content "copy"; file_content "copy/dir/file" "data"],
+       [workspace_content "copy" ~entries:["dir"]; file_content "copy/dir/file" "data"],
        {|environment "box": "copy/dir/file" is placed twice|};
      "workspace directory needed by a file cannot itself be a file",
-       [workspace_content "copy"; file_content "copy/dir" "data"],
+       [workspace_content "copy" ~entries:["dir"]; file_content "copy/dir" "data"],
        {|environment "box": "copy/dir" is both a file and a directory|};
      "build configuration cannot be placed twice",
        [configuration_content "config"; file_content "config" "data"],
@@ -1819,7 +1830,7 @@ let without_build_files () =
     commands f [outside f "bootstrap" "bootstrap.report" ["tool:files"; "tool:run"]];
     no_run f);
   with_fixture "a scenario of a directory without a build file places the two contents of the request" (fun f ->
-    let env = environment [workspace_content "repo"; configuration_content "config"] in
+    let env = environment [workspace_content "repo" ~entries:["bootstrap"]; configuration_content "config"] in
     without_build_file f "bootstrap" [fun namespace -> later_scenario ~env namespace];
     put f "bootstrap/tests/fixtures/note" "a fixture of the bootstrap\n";
     write f.request.build_config build_config_bytes;
@@ -1911,7 +1922,7 @@ let workspace_read_driver directory =
   check "the driver needs an absolute, empty directory"
     (not (Filename.is_relative directory) && directory_names directory = []);
   let f = setup directory in
-  ignore (request_fixture f [workspace_content "checkout"]);
+  ignore (request_fixture f [workspace_content "checkout" ~entries:["000-readable"]]);
   write (f.request.workspace / "000-readable") "workspace read fault marker\n";
   Store.create f.request.store ~layout_version:1l ~algorithm:"b3" ~encoding:"none";
   script f [normal_report "omega"];

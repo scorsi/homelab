@@ -98,9 +98,9 @@ For the run of a test of a scenario, what TEST-ADR-0002 says the key covers is i
 | the normalized declaration: the test, the backend, the environments, the deadlines, the limits | the file input `declaration.sexp`, `deadline_ms`, `memory_bytes`, `result_files` |
 | the contents | the file inputs `environments/…` |
 | a candidate | the root input, with the references of its package nodes |
-| a copy of the workspace of the request | one file input `environments/…` for each of its files |
+| a copy of the workspace of the request | one file input `environments/…` for each file of what the content names, and none for any other file of the workspace |
 | the build configuration of the request | an input of the third tag: its path and the reference of its bytes |
-| the toolchains of the host | **nothing** by themselves: the catalog and the pins, when the run has a copy |
+| the toolchains of the host | **nothing** by themselves: the catalog and the pins, when a copy of the run holds them |
 
 ### What a key holds and what it does not
 
@@ -111,7 +111,7 @@ pass is not kept.
 | Input of a verdict | Where it is |
 |---|---|
 | what the run is given: the runner, the closure, the declaration, the contents | the key, by references |
-| the files of the workspace that a scenario reads | the key, by [the copy](planning.md#what-the-request-gives) |
+| the files of the workspace that a scenario reads | the key, by the copy, which holds what its content names and no other file: a scenario [fails on a file that it reads without copying it](planning.md#what-the-request-gives) |
 | the build configuration that a run is given | the key, by the reference of its bytes |
 | what the test configuration hides | **no key**: a scenario whose verdict depends on it is `:by-name` |
 | the host: the network, what the directories of the `PATH` of an action hold beyond the base system, a setting of the kernel | **no key**: a scenario whose verdict depends on one is `:by-name`. The base shell and utilities are trusted, as they are for a build (BUILD-ADR-0003) |

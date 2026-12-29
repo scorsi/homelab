@@ -125,11 +125,19 @@ val open_directory_path_at : Unix.file_descr -> string -> Unix.file_descr
     look at, with [Unix.fstat]. *)
 val open_beneath : Unix.file_descr -> string -> read:bool -> Unix.file_descr
 
+(** [open_entry_at parent name ~directory] opens an entry of an open directory to read it,
+    following no symbolic link, which is [ELOOP], and entering what is mounted there
+    ([openat2] with [RESOLVE_BENEATH] and [RESOLVE_NO_SYMLINKS]): a directory alone when
+    [directory], and otherwise without blocking. The type of what was opened is the caller's to
+    look at. It is how what a copy of a workspace names is opened ([docs/planning.md], "How a
+    copy is read"). *)
+val open_entry_at : Unix.file_descr -> string -> directory:bool -> Unix.file_descr
+
 (** [open_no_follow path] opens what is at a path to read it, without blocking: its last
     component is not followed when it is a symbolic link, which is [ELOOP], and what the path
     is mounted on is not looked at ([openat] with [O_RDONLY], [O_NOFOLLOW], [O_NONBLOCK] and
-    [O_CLOEXEC]). The type of what was opened is the caller's to look at. It is how a file of
-    a workspace is opened ([docs/test-files.md], "Projects and the index"). *)
+    [O_CLOEXEC]). The type of what was opened is the caller's to look at. It is how a build file
+    or a source of a workspace is opened ([docs/test-files.md], "Projects and the index"). *)
 val open_no_follow : string -> Unix.file_descr
 
 (** [rename_at source name target new_name] renames an entry of an open directory to an entry
@@ -149,6 +157,10 @@ val identity_at : Unix.file_descr -> string -> int * int
 (** What is at an entry, a symbolic link being looked at itself ([fstatat]): the mode, with the
     type of the file. *)
 val mode_at : Unix.file_descr -> string -> int
+
+(** What {!mode_at} and {!identity_at} give, by one look: the mode, the device and the file
+    number. *)
+val look_at : Unix.file_descr -> string -> int * int * int
 
 (** [chmod_at directory name mode] sets the permission bits of an entry that is not a symbolic
     link ([fchmodat]). *)

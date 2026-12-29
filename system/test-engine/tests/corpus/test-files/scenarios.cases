@@ -400,49 +400,49 @@ chain evaluating
 case content-not-map
 in (ns test (:require [test.core :refer [defscenario]]))
 in (defscenario demo {:asked :with-workspace :backend "process" :environments {"box" [nil]} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["works"]})
-error evaluation-invalid 2:14 scenario demo: field :environments: environment "box": content 1: expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform; or :directory and :request; or :path and :request
+error evaluation-invalid 2:14 scenario demo: field :environments: environment "box": content 1: expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform; or :directory, :request, :projects, :entries and :fixtures; or :path and :request
 chain evaluating
 
 case content-missing-key
 in (ns test (:require [test.core :refer [defscenario]]))
 in (defscenario demo {:asked :with-workspace :backend "process" :environments {"box" [{:target "kit:t" :path "x"}]} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["works"]})
-error evaluation-invalid 2:14 scenario demo: field :environments: environment "box": content 1: expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform; or :directory and :request; or :path and :request
+error evaluation-invalid 2:14 scenario demo: field :environments: environment "box": content 1: expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform; or :directory, :request, :projects, :entries and :fixtures; or :path and :request
 chain evaluating
 
 case content-extra-key
 in (ns test (:require [test.core :refer [defscenario]]))
 in (defscenario demo {:asked :with-workspace :backend "process" :environments {"box" [{:directory "." :target "kit:t" :mode 1}]} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["works"]})
-error evaluation-invalid 2:14 scenario demo: field :environments: environment "box": content 1: expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform; or :directory and :request; or :path and :request
+error evaluation-invalid 2:14 scenario demo: field :environments: environment "box": content 1: expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform; or :directory, :request, :projects, :entries and :fixtures; or :path and :request
 chain evaluating
 
 case content-path-type
 in (ns test (:require [test.core :refer [defscenario]]))
 in (defscenario demo {:asked :with-workspace :backend "process" :environments {"box" [{:path 1 :target "kit:t" :artifact "x"}]} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["works"]})
-error evaluation-invalid 2:14 scenario demo: field :environments: environment "box": content 1: expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform; or :directory and :request; or :path and :request
+error evaluation-invalid 2:14 scenario demo: field :environments: environment "box": content 1: expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform; or :directory, :request, :projects, :entries and :fixtures; or :path and :request
 chain evaluating
 
 case content-directory-type
 in (ns test (:require [test.core :refer [defscenario]]))
 in (defscenario demo {:asked :with-workspace :backend "process" :environments {"box" [{:directory nil :target "kit:t"}]} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["works"]})
-error evaluation-invalid 2:14 scenario demo: field :environments: environment "box": content 1: expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform; or :directory and :request; or :path and :request
+error evaluation-invalid 2:14 scenario demo: field :environments: environment "box": content 1: expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform; or :directory, :request, :projects, :entries and :fixtures; or :path and :request
 chain evaluating
 
 case content-target-type
 in (ns test (:require [test.core :refer [defscenario]]))
 in (defscenario demo {:asked :with-workspace :backend "process" :environments {"box" [{:directory "dir" :target :kit}]} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["works"]})
-error evaluation-invalid 2:14 scenario demo: field :environments: environment "box": content 1: expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform; or :directory and :request; or :path and :request
+error evaluation-invalid 2:14 scenario demo: field :environments: environment "box": content 1: expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform; or :directory, :request, :projects, :entries and :fixtures; or :path and :request
 chain evaluating
 
 case content-artifact-type
 in (ns test (:require [test.core :refer [defscenario]]))
 in (defscenario demo {:asked :with-workspace :backend "process" :environments {"box" [{:path "file" :target "kit:t" :artifact :file}]} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["works"]})
-error evaluation-invalid 2:14 scenario demo: field :environments: environment "box": content 1: expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform; or :directory and :request; or :path and :request
+error evaluation-invalid 2:14 scenario demo: field :environments: environment "box": content 1: expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform; or :directory, :request, :projects, :entries and :fixtures; or :path and :request
 chain evaluating
 
 case content-platform-type
 in (ns test (:require [test.core :refer [defscenario]]))
 in (defscenario demo {:asked :with-workspace :backend "process" :environments {"box" [{:directory "dir" :packages ["kit:p"] :platform :platform}]} :grace-ms 1 :limits {:depth 1 :memory-bytes 1 :processor-ms 1} :namespace "kit.probe" :runner "kit:runner" :runner-memory-bytes 1 :soft-deadline-ms 1 :tests ["works"]})
-error evaluation-invalid 2:14 scenario demo: field :environments: environment "box": content 1: expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform; or :directory and :request; or :path and :request
+error evaluation-invalid 2:14 scenario demo: field :environments: environment "box": content 1: expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform; or :directory, :request, :projects, :entries and :fixtures; or :path and :request
 chain evaluating
 
 case content-invalid-file-path

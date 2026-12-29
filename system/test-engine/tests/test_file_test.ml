@@ -71,8 +71,9 @@ let content_text = function
   | F.Root {directory; packages; platform} ->
     Printf.sprintf "{:directory %s :packages %s :platform %s}"
       (quote directory) (vector quote packages) (quote platform)
-  | F.Workspace {directory} ->
-    Printf.sprintf "{:directory %s :request :workspace}" (quote directory)
+  | F.Workspace {directory; projects; entries; fixtures} ->
+    Printf.sprintf "{:directory %s :entries %s :fixtures %s :projects %s :request :workspace}"
+      (quote directory) (vector quote entries) (vector quote fixtures) (vector quote projects)
   | F.Build_config {path} ->
     Printf.sprintf "{:path %s :request :build-config}" (quote path)
 
@@ -244,15 +245,17 @@ let request_contents work =
           (declaration scenario "probe");
         check "test names" (scenario.tests = ["probe"])
       | _ -> failwith "expected one scenario"))
-    ["request workspace at a directory", {|{:directory "checkout" :request :workspace}|},
-       [F.Workspace {directory = "checkout"}];
+    ["request workspace at a directory",
+       {|{:directory "checkout" :request :workspace :projects ["kit" "a"] :entries ["README.md" ".x"] :fixtures ["f"]}|},
+       [F.Workspace {directory = "checkout"; projects = ["kit"; "a"];
+                     entries = ["README.md"; ".x"]; fixtures = ["f"]}];
      "request build config at a path", {|{:path "config/build" :request :build-config}|},
        [F.Build_config {path = "config/build"}];
      "request workspace at dot can share the environment with the build config",
-       {|{:directory "." :request :workspace} {:path "config" :request :build-config}|},
-       [F.Workspace {directory = "."}; F.Build_config {path = "config"}]];
-  let shape = "expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform; or :directory and :request; or :path and :request" in
-  let request = "expected :request :workspace with :directory, or :request :build-config with :path" in
+       {|{:directory "." :request :workspace :projects ["kit"] :entries [] :fixtures []} {:path "config" :request :build-config}|},
+       [F.Workspace {directory = "."; projects = ["kit"]; entries = []; fixtures = []}; F.Build_config {path = "config"}]];
+  let shape = "expected :path, :target and :artifact; or :directory and :target; or :directory, :packages and :platform; or :directory, :request, :projects, :entries and :fixtures; or :path and :request" in
+  let request = "expected :request :workspace with :directory and its three lists, or :request :build-config with :path" in
   List.iter (fun (name, contents, message) ->
     test name (fun () ->
       (* A valid first content distinguishes the content number from a fixed 1. *)
@@ -262,14 +265,14 @@ let request_contents work =
         message = {|scenario demo: field :environments: environment "host": content 2: |} ^ message;
       }) (run contents)))
     ["request alone is not a content shape", "{:request :workspace}", shape;
-     "request content cannot hold extra keys", {|{:directory "copy" :request :workspace :target "kit:t"}|}, shape;
-     "request workspace directory must be a string", "{:directory 1 :request :workspace}", shape;
+     "request content cannot hold extra keys", {|{:directory "copy" :request :workspace :projects ["kit"] :entries [] :fixtures [] :target "kit:t"}|}, shape;
+     "request workspace directory must be a string", {|{:directory 1 :request :workspace :projects ["kit"] :entries [] :fixtures []}|}, shape;
      "request build config path must be a string", "{:path nil :request :build-config}", shape;
      "request workspace needs directory", {|{:path "copy" :request :workspace}|}, request;
-     "request build config needs path", {|{:directory "config" :request :build-config}|}, request;
-     "unknown request keyword is refused", {|{:directory "copy" :request :store}|}, request;
+     "request build config needs path", {|{:directory "config" :request :build-config :projects ["kit"] :entries [] :fixtures []}|}, request;
+     "unknown request keyword is refused", {|{:directory "copy" :request :store :projects ["kit"] :entries [] :fixtures []}|}, request;
      "request value must be one of the keywords", {|{:path "config" :request "build-config"}|}, request;
-     "request workspace directory is checked", {|{:directory "copy/../work" :request :workspace}|},
+     "request workspace directory is checked", {|{:directory "copy/../work" :request :workspace :projects ["kit"] :entries [] :fixtures []}|},
        {|"copy/../work" is not a path of a directory|};
      "request build config path is checked", {|{:path "/config" :request :build-config}|},
        {|"/config" is not a path of a file|};

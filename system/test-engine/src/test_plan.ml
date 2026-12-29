@@ -451,15 +451,13 @@ let ask_engine request asked =
 (* A file of the workspace, by its path from the root. *)
 type copied = { from : string; is_executable : bool; blob : Cas_ref.blob }
 
-(* What the contents of the request place, each empty when no scenario asked has the content. *)
-type given = { workspace_files : copied list; build_configuration : string }
+(* A copy of an environment: the label of its scenario, the name of its environment and its number
+   there, from 1. *)
+type place = string * string * int
 
-(* The directories, in the environments of a scenario, of the copies of the workspace. *)
-let copies_of (scenario : F.scenario) =
-  List.concat_map (fun (_, contents) ->
-      List.filter_map (function
-          | F.Workspace {directory} -> Some directory
-          | F.File _ | F.Directory _ | F.Root _ | F.Build_config _ -> None) contents) scenario.environments
+(* What the contents of the request place: the files of each copy, and the build configuration,
+   empty when no scenario asked has it. *)
+type given = { copies : (place, copied list) Hashtbl.t; build_configuration : string }
 
 let has_build_config (scenario : F.scenario) =
   List.exists (fun (_, contents) ->
@@ -470,8 +468,8 @@ let has_build_config (scenario : F.scenario) =
 (* A path in a directory of an environment, [.] being the environment. *)
 let within directory path = if directory = "." then path else directory / path
 
-(* A path of the format of the runner, given one whose components are names of the system. *)
-let is_environment_path path = String.length path <= 4000 && String.is_valid_utf_8 path
+(* A path of the format of the runner. *)
+let is_environment_path path = F.is_file_path path && String.is_valid_utf_8 path
 
 (* The most links followed one by one, as the system does for a path. *)
 let max_links = 40
@@ -499,9 +497,8 @@ let resolved path =
               | name -> above / name in
   follow 0 path
 
-(* A copy must not take what the request itself writes. *)
-let check_outside_workspace request scenario =
-  let root = resolved request.workspace in
+(* A copy must not take what the request itself writes. [root] is where the workspace leads. *)
+let check_outside_workspace request root scenario =
   let prefix = if root = "/" then root else root ^ "/" in
   (* The file of the trace may be a link: the directory of what it leads to counts as well as the
      one that it is named in. *)
@@ -515,79 +512,277 @@ let check_outside_workspace request scenario =
      "scratch", resolved request.scratch; "trace", resolved (Filename.dirname request.trace);
      "trace", trace_directory]
 
-(* Each regular file under a root, with its owner-execute bit, and each entry that a copy cannot
-   have, by their paths from it. What Git keeps, an entry named [.git], is not looked at. *)
-let list_workspace root =
-  let files = ref [] and others = ref [] in
-  let rec walk inside =
-    let path = if inside = "" then root else root / inside in
-    let opened = attempt path (fun () ->
-        if inside = "" then Unix.openfile root [Unix.O_RDONLY; Unix.O_CLOEXEC] 0
-        else Test_linux.open_no_follow path) in
-    let names = using opened (fun opened ->
-        attempt path (fun () -> Test_linux.names opened)) in
-    List.iter (fun name ->
-        if name <> ".git" then begin
-          let inside = if inside = "" then name else inside / name in
-          let entry = root / inside in
-          let {Unix.st_kind; st_perm; _} = attempt entry (fun () -> Unix.lstat entry) in
-          match st_kind with
-          | Unix.S_DIR -> walk inside
-          | Unix.S_REG -> files := (inside, st_perm land 0o100 <> 0) :: !files
-          | _ -> others := inside :: !others
-        end) names in
-  walk "";
-  let by_name (a, _) (b, _) = String.compare a b in
-  List.sort by_name !files, List.sort String.compare !others
+(* The workspace is read component by component, from its open root. Paths are from the root. *)
 
-(* Copies a file of the workspace to a file of the command, which replaces what it held. *)
-let copy_file source target =
-  let input = attempt source (fun () -> Test_linux.open_no_follow source) in
-  using input (fun input ->
-      let output =
-        attempt target (fun () ->
-            Unix.openfile target [Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC; Unix.O_CLOEXEC]
-              0o600) in
-      (try
-         attempt source (fun () ->
-             read_pieces input (fun piece ->
-                 attempt target (fun () -> write_all output piece)))
-       with failure -> close_quietly output; raise failure);
-      close_written target output)
+(* An entry as it was looked at in the directory that holds it, itself when it is a link. *)
+type seen = { name : string; mode : int; identity : int * int }
 
-(* Puts each file of the workspace in the store. The store reads a file of the command, in
-   [WORK/requests], and not the one of the workspace: its message would not name what it could not
-   read, nor tell it from a failure of its own. *)
-let store_files request files =
+(* Entries that were looked at, and those inside each directory. *)
+type tree = File of seen | Directory of seen * tree list
+
+let below inside name = if inside = "" then name else inside / name
+
+let look root parent path =
+  let name = Filename.basename path in
+  attempt (root / path) (fun () ->
+      match Test_linux.look_at parent name with
+      | mode, device, number -> Some {name; mode; identity = device, number}
+      | exception Unix.Unix_error (Unix.ENOENT, _, _) -> None)
+
+(* An entry that its directory listed. *)
+let look_listed root parent path =
+  match look root parent path with
+  | Some seen -> seen
+  | None -> refuse "system" "%s: %s" (root / path) (Unix.error_message Unix.ENOENT)
+
+(* Opens a directory or a regular file that was looked at, and gives it to [use] with its status. An
+   entry that was replaced since is a failure: nothing of it is read. *)
+let open_seen root parent path seen use =
+  let at = root / path in
+  let is_directory = is_directory seen.mode in
+  using (attempt at (fun () -> Test_linux.open_entry_at parent seen.name ~directory:is_directory))
+    (fun opened ->
+       let found = attempt at (fun () -> Unix.fstat opened) in
+       let kind = if is_directory then Unix.S_DIR else Unix.S_REG in
+       if found.st_kind <> kind || (found.st_dev, found.st_ino) <> seen.identity then
+         refuse "system" "%s: changed while the workspace was read" at;
+       use opened found)
+
+(* Opens the root of the workspace for every content that takes files of it, once [check] has refused
+   what it must of the path where the workspace leads. That path is resolved once, and what is
+   opened there is the directory that was there before the check. *)
+let open_root request ~check =
+  let path = resolved request.workspace in
+  let checked =
+    match uninterrupted (fun () -> Unix.lstat path) with
+    | found -> Some (found.st_dev, found.st_ino)
+    | exception Unix.Unix_error _ -> None in
+  check path;
+  let opened = attempt request.workspace (fun () -> Test_linux.open_directory path) in
+  try
+    if Some (attempt request.workspace (fun () -> Test_linux.identity opened)) <> checked then
+      refuse "system" "%s: changed while the workspace was read" request.workspace;
+    opened
+  with failure -> close_quietly opened; raise failure
+
+let names_in root opened path =
+  List.sort String.compare
+    (attempt (if path = "" then root else root / path) (fun () -> Test_linux.names opened))
+
+(* What a copy names, as it is written, then as it is found. *)
+type 'a names = { projects : 'a list; entries : 'a list; fixtures : 'a list }
+
+(* A content that takes files of the workspace, and its number in its environment. *)
+type taker = {
+  by : asked;
+  environment : string;
+  number : int;
+  directory : string;
+  names : string names;
+}
+
+let takers_of asked =
+  List.concat_map (fun by ->
+      List.concat_map (fun (environment, contents) ->
+          List.filter_map Fun.id
+            (List.mapi (fun i content ->
+                 match content with
+                 | F.Workspace {directory; projects; entries; fixtures} ->
+                     Some {by; environment; number = i + 1; directory;
+                           names = {projects; entries; fixtures}}
+                 | F.File _ | F.Directory _ | F.Root _ | F.Build_config _ -> None) contents))
+        by.scenario.environments) asked
+
+let refuse_taker {by; environment; number; _} fmt =
+  Printf.ksprintf
+    (refuse_scenario by.scenario "environment %s: content %d: %s" (quoted environment) number) fmt
+
+(* Something that a copy names, by its path, and the directories that lead to it, the first one in
+   the root. *)
+type named = { reached : string; leading : seen list; last : seen }
+
+(* Looks a name up, from the root down. [missing] refuses a component that is not there. *)
+let find_named root top taker ~missing path =
+  let rec go parent inside leading = function
+    | [] -> invalid_arg "Test_plan: an empty path"
+    | name :: rest ->
+        let path = below inside name in
+        let seen = match look root parent path with
+          | Some seen -> seen
+          | None -> missing path in
+        if rest = [] then
+          if is_directory seen.mode || is_regular seen.mode then
+            {reached = path; leading = List.rev leading; last = seen}
+          else
+            refuse_taker taker "the workspace holds %s, which is neither a file nor a directory"
+              path
+        else if not (is_directory seen.mode) then refuse_taker taker "%s is not a directory" path
+        else
+          open_seen root parent path seen (fun opened _ -> go opened path (seen :: leading) rest) in
+  go top "" [] (String.split_on_char '/' path)
+
+let find_project index root top taker name =
+  match List.find_opt (fun (project : P.project) ->
+      project.kind = P.Workspace && String.equal project.name name) (P.projects index) with
+  | None -> refuse_taker taker "the workspace has no project %s" (quoted name)
+  | Some project ->
+      let named =
+        find_named root top taker project.where
+          ~missing:(refuse_taker taker "the workspace has no directory %s") in
+      if not (is_directory named.last.mode) then
+        refuse_taker taker "%s is not a directory" named.reached;
+      named
+
+let find_entry root top taker name =
+  find_named root top taker name ~missing:(fun _ ->
+      refuse_taker taker "the root of the workspace has no entry %s" (quoted name))
+
+let find_fixture root top taker name =
+  let where = taker.by.project.where in
+  let fixtures = where / "fixtures" in
+  let wanted = fixtures / name in
+  find_named root top taker wanted ~missing:(fun path ->
+      if path = wanted then refuse_taker taker "%s has no entry %s" fixtures (quoted name)
+      else if path = fixtures then refuse_taker taker "%s has no fixtures directory" where
+      else refuse_taker taker "the workspace has no directory %s" path)
+
+let refuse_named_twice taker {projects; entries; fixtures} =
+  let refuse_inside holders named =
+    List.iter (fun holder ->
+        if String.starts_with ~prefix:(holder.reached ^ "/") named.reached then
+          refuse_taker taker "%s lies in %s, which the content names too"
+            (quoted named.last.name) (quoted holder.last.name)) holders in
+  List.iter (refuse_inside entries) projects;
+  List.iter (refuse_inside (projects @ entries)) fixtures
+
+(* What is named, in the directories that lead to it, and the path of each entry inside that a copy
+   cannot have. What Git keeps, an entry named [.git], is not looked at. *)
+let list_named root top {leading; last; _} =
+  let others = ref [] in
+  let rec inside opened path =
+    List.concat_map (fun name ->
+        if name = ".git" then []
+        else
+          let path = below path name in
+          let seen = look_listed root opened path in
+          if is_directory seen.mode then [listed opened path seen]
+          else if is_regular seen.mode then [File seen]
+          else (others := path :: !others; [])) (names_in root opened path)
+  and listed parent path seen =
+    Directory (seen, open_seen root parent path seen (fun opened _ -> inside opened path)) in
+  let rec reach parent at = function
+    | [] ->
+        if is_directory last.mode then listed parent (below at last.name) last else File last
+    | seen :: rest ->
+        let path = below at seen.name in
+        Directory (seen, [open_seen root parent path seen (fun opened _ -> reach opened path rest)])
+  in
+  let tree = reach top "" leading in
+  tree, !others
+
+let files_of trees =
+  let rec go inside = function
+    | File seen -> [below inside seen.name]
+    | Directory (seen, trees) -> List.concat_map (go (below inside seen.name)) trees in
+  List.sort String.compare (List.concat_map (go "") trees)
+
+(* Copies an open file, at [source], to a file of the command, which replaces what it held. *)
+let copy_file input source target =
+  let output =
+    attempt target (fun () ->
+        Unix.openfile target [Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC; Unix.O_CLOEXEC] 0o600) in
+  (try
+     attempt source (fun () ->
+         read_pieces input (fun piece -> attempt target (fun () -> write_all output piece)))
+   with failure -> close_quietly output; raise failure);
+  close_written target output
+
+(* Puts each file of the trees in the store, once, and gives them by their paths. The store reads a
+   file of the command, in [WORK/requests], and not the one of the workspace: its message would not
+   name what it could not read, nor tell it from a failure of its own. *)
+let store_files request top trees =
+  let root = request.workspace in
+  let stored = Hashtbl.create 1024 in
   let staged = prepare_requests request.work / "workspace-file" in
-  let remove () = try Unix.unlink staged with Unix.Unix_error _ -> () in
-  Fun.protect ~finally:remove (fun () ->
-      storing (fun () ->
-          Store.with_store request.store (fun store ->
-              List.map (fun (from, is_executable) ->
-                  copy_file (request.workspace / from) staged;
-                  {from; is_executable; blob = Store.put_file store staged}) files)))
+  let remove () =
+    attempt staged (fun () ->
+        try Unix.unlink staged with Unix.Unix_error (Unix.ENOENT, _, _) -> ()) in
+  (try
+     storing (fun () ->
+         Store.with_store request.store (fun store ->
+             let rec put parent inside = function
+               | File seen ->
+                   let path = below inside seen.name in
+                   if not (Hashtbl.mem stored path) then
+                     open_seen root parent path seen (fun opened (found : Unix.stats) ->
+                         copy_file opened (root / path) staged;
+                         Hashtbl.add stored path
+                           {from = path; is_executable = found.st_perm land 0o100 <> 0;
+                            blob = Store.put_file store staged})
+               | Directory (seen, trees) ->
+                   let path = below inside seen.name in
+                   open_seen root parent path seen (fun opened _ ->
+                       List.iter (put opened path) trees) in
+             List.iter (put top "") trees))
+   with failure ->
+     (* What went wrong first is told. *)
+     (try remove () with _ -> ());
+     raise failure);
+  remove ();
+  stored
 
-(* Reads the workspace into the store, once, for the scenarios that have a copy of it. *)
-let read_workspace request scenarios =
-  match List.filter (fun scenario -> copies_of scenario <> []) scenarios with
-  | [] -> []
-  | first :: _ as scenarios ->
-      check_outside_workspace request first;
-      let files, others = list_workspace request.workspace in
-      (match others with
-       | [] -> ()
-       | path :: _ ->
-           refuse_scenario first
-             "the workspace holds %s, which is neither a file nor a directory" path);
-      List.iter (fun scenario ->
-          List.iter (fun directory ->
-              List.iter (fun (path, _) ->
-                  if not (is_environment_path (within directory path)) then
-                    refuse_scenario scenario
-                      "the workspace holds %s, which is no path of an environment" path) files)
-            (copies_of scenario)) scenarios;
-      store_files request files
+(* Each value once, the same value and not an equal one, in the order of the first. *)
+let distinct values =
+  List.rev (List.fold_left (fun kept value ->
+      if List.memq value kept then kept else value :: kept) [] values)
+
+(* Reads what the contents of the scenarios name of the workspace into the store, once, and gives
+   the files of each content. Every refusal of a kind is looked for over every content before the
+   next one. *)
+let read_workspace index request asked =
+  let copies = Hashtbl.create 64 in
+  (match takers_of asked with
+   | [] -> ()
+   | first :: _ as takers ->
+       let root = request.workspace in
+       let check path = check_outside_workspace request path first.by.scenario in
+       let top = open_root request ~check in
+       using top (fun top ->
+           let find taker =
+             let projects = List.map (find_project index root top taker) taker.names.projects in
+             let entries = List.map (find_entry root top taker) taker.names.entries in
+             let fixtures = List.map (find_fixture root top taker) taker.names.fixtures in
+             {projects; entries; fixtures} in
+           let found = List.map (fun taker -> taker, find taker) takers in
+           List.iter (fun (taker, names) -> refuse_named_twice taker names) found;
+           let listings = Hashtbl.create 64 in
+           let listing named =
+             match Hashtbl.find_opt listings named.reached with
+             | Some listing -> listing
+             | None ->
+                 let listing = list_named root top named in
+                 Hashtbl.add listings named.reached listing;
+                 listing in
+           let listed = List.map (fun (taker, {projects; entries; fixtures}) ->
+               let trees, others = List.split (List.map listing (projects @ entries @ fixtures)) in
+               (match List.sort String.compare (List.concat others) with
+                | [] -> ()
+                | path :: _ ->
+                    refuse_taker taker
+                      "the workspace holds %s, which is neither a file nor a directory" path);
+               taker, trees) found in
+           let taken = List.map (fun (taker, trees) ->
+               let files = files_of trees in
+               List.iter (fun path ->
+                   if not (is_environment_path (within taker.directory path)) then
+                     refuse_taker taker "the workspace holds %s, which is no path of an environment"
+                       path) files;
+               taker, files) listed in
+           let stored = store_files request top (distinct (List.concat_map snd listed)) in
+           List.iter (fun (taker, files) ->
+               Hashtbl.add copies (taker.by.scenario.label, taker.environment, taker.number)
+                 (List.map (Hashtbl.find stored) files)) taken));
+  copies
 
 let read_build_config request =
   let path = request.build_config in
@@ -597,12 +792,12 @@ let read_build_config request =
       attempt path (fun () -> read_pieces file (Buffer.add_string bytes)));
   Buffer.contents bytes
 
-let read_request request asked =
+let read_request index request asked =
   let scenarios = List.map (fun {scenario; _} -> scenario) asked in
-  let workspace_files = read_workspace request scenarios in
+  let copies = read_workspace index request asked in
   let build_configuration =
     if List.exists has_build_config scenarios then read_build_config request else "" in
-  {workspace_files; build_configuration}
+  {copies; build_configuration}
 
 (* What the reports give to a scenario *)
 
@@ -631,13 +826,14 @@ let program_of report (scenario : F.scenario) =
 let placed (artifact : A.artifact) =
   Placed {executable = artifact.executable; reference = artifact.reference}
 
-let place report given scenario environment number = function
+let place report given (scenario : F.scenario) environment number = function
   | F.Build_config {path} ->
       [{at = path; held = Given given.build_configuration}]
-  | F.Workspace {directory} ->
+  | F.Workspace {directory; _} ->
       List.map (fun {from; is_executable; blob} ->
           {at = within directory from;
-           held = Placed {executable = is_executable; reference = blob}}) given.workspace_files
+           held = Placed {executable = is_executable; reference = blob}})
+        (Hashtbl.find given.copies (scenario.label, environment, number))
   | F.File {path; target; artifact = name} ->
       let is_it (artifact : A.artifact) = String.equal artifact.name name in
       (match List.find_opt is_it (artifacts_of report target) with
@@ -883,7 +1079,7 @@ let plan ~runner ~capabilities index request labels =
     let asked = find_scenarios index modules (List.sort_uniq String.compare labels) in
     List.iter (check_backend runner capabilities request) asked;
     let loaded = load_namespaces index modules runner asked in
-    let given = read_request request asked in
+    let given = read_request index request asked in
     let reports = ask_engine request asked in
     let resolved = List.map (resolve reports given) loaded in
     let candidates = ask_package_manager request resolved in

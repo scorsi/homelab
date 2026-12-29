@@ -9,8 +9,14 @@ type content =
   | Directory of { directory : string; target : string }
   | Root of { directory : string; packages : string list; platform : string }
       (** the packages in bytewise order *)
-  | Workspace of { directory : string }
-      (** [:request :workspace]: a copy of the workspace of the request *)
+  | Workspace of {
+      directory : string;
+      projects : string list;
+      entries : string list;
+      fixtures : string list;
+    }
+      (** [:request :workspace]: a copy of what the three lists name of the workspace of the
+          request, each in the order written. At least one names something. *)
   | Build_config of { path : string }
       (** [:request :build-config]: the build configuration of the request *)
 
@@ -66,6 +72,10 @@ val check :
 (** Whether a text is a label, and a test name. *)
 val is_label : string -> bool
 val is_test_name : string -> bool
+
+(** Whether a text is an environment path other than [.], but for its being UTF-8, which a text of
+    the language always is. *)
+val is_file_path : string -> bool
 
 (** A test name as one field of a line of the command, on either stream: a space, a line feed
     and a backslash are written [\ ], [\n] and [\\]. *)
