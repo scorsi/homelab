@@ -54,3 +54,14 @@ Where milestone entries and evidence records live before the forge exists.
 ## Verification
 
 The owner checks the milestone entry against this list when closing the milestone.
+
+## Amendment (2026-12-29)
+
+**Proposed with HOMELAB-ADR-0011, not accepted: the owner accepts or removes this section.**
+
+- **Item 6**, in the place of the one above: a statement of **what builds and what tests** the
+  milestone's artifacts: the build system and the test system, on an engine and toolchain roots
+  named explicitly (HOMELAB-ADR-0011). A bootstrap procedure is owed only by a milestone that
+  changes the seed.
+- **Item 8**: the tests that are evidence are requests to the test command, and the two native
+  exceptions of HOMELAB-ADR-0011.

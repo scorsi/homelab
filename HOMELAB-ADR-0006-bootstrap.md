@@ -67,3 +67,18 @@ cannot be met.
 
 An automated bootstrap on a clean Linux checks the handoff criterion. The offline exercise is recorded
 once it is run.
+
+## Amendment (2026-12-29)
+
+**Proposed with HOMELAB-ADR-0011, not accepted: the owner accepts or removes this section.**
+
+- **The bootstrap is a seed, not a routine.** It makes a first build engine, for the moment when no
+  build engine can be used, and nothing else. "Routine bootstrap" above reads "seed".
+- **Handoff criterion**, in the place of the one above: for a revision and a platform, the build
+  engine that the seed produces builds the build engine of that revision. That engine, not the
+  seed's, builds every other target; no test is run while seeding.
+- **Verification**, in the place of the first sentence above: a scenario asked on demand, when the
+  seed changes or is to be used, checks the handoff criterion. No revision is judged by seeding.
+- **Inputs**: the seed's pinned inputs are the package system's once toolchains are packages; the
+  seed reads them and owns no pin, no update procedure and no fetch beyond its own inputs.
+- Offline recovery, the rejected alternatives and the open questions stand.
