@@ -37,16 +37,16 @@ layer. Anything a project installs on a host starts with `hlab-` (HOMELAB-ADR-00
 | `system/` | [`build-rules-c`](./system/build-rules-c/README.md) | Translates C ABI test declarations into artifact specifications and action recipes. |
 | `system/` | [`build-rules-ocaml`](./system/build-rules-ocaml/README.md) | Translates OCaml declarations, including their C stubs, into artifact specifications and action recipes. |
 | `system/` | [`build-rules-rust`](./system/build-rules-rust/README.md) | Translates Rust build declarations into artifact specifications and action recipes. |
-| `system/` | [`build-systemtest`](./system/build-systemtest/README.md) | The system tests of the build product: scenarios, their namespaces and their fixtures; so far their description. |
-| `system/` | [`build-testkit`](./system/build-testkit/README.md) | The compiled tooling of the build product that exists for tests: a relocatable witness program; so far its description. |
+| `system/` | [`build-systemtest`](./system/build-systemtest/README.md) | The system tests of the build product: scenarios, their namespaces and their fixtures. |
+| `system/` | [`build-testkit`](./system/build-testkit/README.md) | The compiled tooling of the build product that exists for tests: a relocatable witness program and an inspector of files. |
 | `system/` | [`package-cli`](./system/package-cli/README.md) | Assembles the package product's library into the `hlab-package` command. |
 | `system/` | [`package-manager`](./system/package-manager/README.md) | A library that declares packages, prepares candidates in a store and installs them into a root. |
 | `system/` | [`package-systemtest`](./system/package-systemtest/README.md) | The system tests of the package product: scenarios, their namespaces and their fixtures. |
 | `system/` | [`package-testkit`](./system/package-testkit/README.md) | The compiled tooling of the package product that exists for tests: a tool that reads and writes the package manager's store objects from the format document. |
-| `system/` | [`test-backend-process`](./system/test-backend-process/README.md) | The `process` backend of tests: environments as directories of a run, commands as processes in namespaces of their own; so far its specification. |
-| `system/` | [`test-testkit`](./system/test-testkit/README.md) | The compiled tooling of the test product that exists for tests: a tracer of system calls, and the checks that judge the product from outside; so far the frame of the checks. |
-| `system/` | [`test-cli`](./system/test-cli/README.md) | Assembles the test product's libraries into the test command and the runner; so far its specification. |
-| `system/` | [`test-engine`](./system/test-engine/README.md) | A library that plans, runs, supervises, classifies and records test runs, with the vocabulary of test files: supervised runs, the index of projects, test files, keys and the index of passes; planning and the request are specified only. |
-| `system/` | [`test-runner`](./system/test-runner/README.md) | A library that executes one test of a scenario with the capabilities it asks for, and the contract of backends; so far its specification. |
+| `system/` | [`test-backend-process`](./system/test-backend-process/README.md) | The `process` backend of tests: environments as directories of a run, commands as processes in namespaces of their own. |
+| `system/` | [`test-testkit`](./system/test-testkit/README.md) | The compiled tooling of the test product that exists for tests: a tracer of system calls, and the checks that judge the product from outside. |
+| `system/` | [`test-cli`](./system/test-cli/README.md) | Assembles the test product's libraries into the test command, installed as `hlab-test`, and the runner. |
+| `system/` | [`test-engine`](./system/test-engine/README.md) | A library that plans, runs, supervises, classifies and records test runs, with the vocabulary of test files. |
+| `system/` | [`test-runner`](./system/test-runner/README.md) | A library that executes one test of a scenario with the capabilities it asks for, and the contract of backends. |
 
 Recipes for software from outside the monorepo live in `packages/<name>/`.
