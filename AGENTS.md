@@ -21,8 +21,8 @@ The owner talks with agents in French; everything written into the repository is
   project's owner prefix (e.g. `BUILD-ADR-*`), plus those of any project whose contract you consume.
 - An ADR written by an agent is never accepted until the owner accepts it. Do not change an accepted
   decision to make an implementation easier: report the divergence, explain it, and propose a new ADR.
-- `passation-locale/` is the owner's private framing material, ignored by Git. Read it only when the
-  owner points you to it; never copy it into the repository or any public output.
+- The owner's private material is kept outside the checkout: a checkout holds nothing that must not be
+  listed. Never copy such material into the repository or any public output.
 
 ## Repository rules
 
