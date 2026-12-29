@@ -1,5 +1,10 @@
 # The gate
 
+> **What replaces this is proposed in [`landing.md`](landing.md)**, under the owner's rule of
+> 2026-12-29 (HOMELAB-ADR-0011, proposed): no gate, the test command run on the workspace,
+> which runs again only what changed. What follows is what `main` runs until then, and is
+> not the direction.
+
 The gate of `main`: one command that builds the repository from its pins, runs every native
 test, and asks the test command for the scenarios. **A landing is judged by it, and by it
 alone.** It took the place of `bootstrap/tests/handoff-replay.sh`, which is removed: "the
