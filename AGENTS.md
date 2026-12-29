@@ -31,6 +31,10 @@ The owner talks with agents in French; everything written into the repository is
   layer. All projects of a product share one layer. Anything a project of the homelab installs on a
   host starts with `hlab-`; software from outside the repository keeps its names. Create a
   directory only when the current milestone needs it: no skeleton projects.
+- **Three systems, and a seed** (HOMELAB-ADR-0011, proposed). The build system alone builds, the test
+  system alone tests, and the package system alone manages pins, packages and toolchains. `bootstrap/`
+  is a seed: it makes a first build engine when none can be used, and is outside the test path. No
+  test, landing check or criterion starts from it, goes through it or judges what it made.
 - **No defaults.** When a choice is required, omitting it is an error, not an invitation to choose on the
   owner's behalf. Share a value or policy through an explicit reference instead of duplicating it.
 - Building never upgrades anything: an upgrade is an explicit, separate action.
