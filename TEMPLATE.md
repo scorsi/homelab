@@ -29,7 +29,9 @@ Numbered and checkable. They come on top of the Definition of Done (HOMELAB-ADR-
 
 ## Bootstrap
 
-How the milestone's artifacts are built from a clean machine (HOMELAB-ADR-0006).
+What the milestone changes of the seed, or "The seed is unchanged" (HOMELAB-ADR-0006). A
+milestone's artifacts are built by the build system and tested by the test system: neither goes
+through the seed (HOMELAB-ADR-0011).
 
 ## Demonstration
 

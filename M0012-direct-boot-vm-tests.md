@@ -50,8 +50,10 @@ Out: bootloaders and UEFI; networks between machines; snapshots; the own VMM.
 ## Prerequisites
 
 - M0009 and M0010 closed.
-- The owner's choice of how QEMU is provided: a pinned recipe, or a host installation through the
-  host's own configuration, with its identity measured and recorded in each run.
+- The owner's choice of how QEMU is provided: a recipe of the package system, which is what
+  provides software from outside (HOMELAB-ADR-0011), or, as a temporary arrangement for the
+  register, a host installation through the host's own configuration, with its identity
+  measured and recorded in each run.
 - IMAGE and MACHINE ADRs at opening: formats, channel and runtime interface.
 
 ## Acceptance criteria
@@ -77,7 +79,7 @@ Out: bootloaders and UEFI; networks between machines; snapshots; the own VMM.
 
 ## Bootstrap
 
-Unchanged; all components are engine-built targets.
+The seed is unchanged; all components are targets that the build engine builds.
 
 ## Demonstration
 
@@ -95,6 +97,9 @@ None identified, provided an ADR admits Zig for the init.
 
 - Direct kernel boot tests neither a bootloader nor firmware.
 - Emulation without KVM is slow and unfit for timing assertions.
+- Rust artifacts hold the path of the scratch directory in their debug information (M0007):
+  the two builds of criterion 5 agree only on the same scratch path, until the owner asks
+  for more.
 
 ## Unblocks
 

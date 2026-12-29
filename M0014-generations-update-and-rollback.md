@@ -56,7 +56,7 @@ Out: hot activation, remote delivery, the store daemon's policies.
 
 ## Bootstrap
 
-Unchanged.
+The seed is unchanged.
 
 ## Demonstration
 

@@ -68,7 +68,7 @@ Out: physical machines, encryption, Secure Boot, network installation.
 
 ## Bootstrap
 
-Unchanged. The medium is built on a connected machine; the target needs no network.
+The seed is unchanged. The medium is built on a connected machine; the target needs no network.
 
 ## Demonstration
 

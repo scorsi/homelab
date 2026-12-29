@@ -57,7 +57,7 @@ Out: UEFI, PCI hot-plug, snapshots, several processors until measured, untrusted
 
 ## Bootstrap
 
-Unchanged; third-party crates, if any, come through the recipes of M0010.
+The seed is unchanged; third-party crates, if any, come through the recipes of M0010.
 
 ## Demonstration
 

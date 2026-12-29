@@ -35,12 +35,17 @@ In:
   requirement disappears from the artifact.
 - A rootfs environment in the scenario runner: user and mount namespaces, `pivot_root` into the
   installed root, a fresh `/proc` and a minimal `/dev`.
+- Proposed here, since the owner said "later" on 2026-12-27 without naming a milestone: the
+  rootfs environment gives a command a second owner where the host has subordinate ids, and
+  the store's ownership check becomes a test of `content-addressed-store:special-files`.
+  The native program `content-addressed-store-testkit:ownership` and its step of the landing
+  command then leave.
 
 Out: init, kernel and virtual machines.
 
 ## Prerequisites
 
-- M0007 and M0008 closed.
+- M0017 and M0008 closed.
 
 ## Acceptance criteria
 
@@ -50,8 +55,12 @@ Out: init, kernel and virtual machines.
 3. `installed-evaluates` passes in both environments; in the rootfs, a probe shows that no path
    exists outside the installed root, `/proc` and `/dev`.
 4. A candidate for aarch64 is refused because no OCaml toolchain declares that target.
-5. The handoff replay passes; engine 1 starts through the static launcher, and its ELF still has
-   no `PT_INTERP`.
+5. In `build-systemtest:handoff`, the engine that the first build restores starts through the
+   static launcher; `build-systemtest:distribution` shows that its ELF still has no `PT_INTERP`.
+6. If the owner keeps it here: the ownership check of the store passes as a scenario in the
+   rootfs environment, on the rows of the native program, which is removed.
+7. Each check above is a scenario in the gate's list, and a landing of the reference revision
+   passes.
 
 ## Invariants
 
@@ -62,7 +71,8 @@ Out: init, kernel and virtual machines.
 
 ## Bootstrap
 
-The seed keeps writing a shell launcher for engine 0; engines built by the engine use the static one.
+The seed is unchanged: it keeps writing a shell launcher for the engine that it gives. Every
+engine that an engine builds uses the static one, and no landing sees the seed's.
 
 ## Demonstration
 
@@ -73,10 +83,6 @@ Install the candidate without a shell into an empty root and run `hlab-build` th
 None yet.
 
 ## Divergences
-
-Since the twelfth landing of [M0007](./M0007-scenario-tests-in-the-common-language.md),
-the handoff replay named in criterion 5 has been replaced as the landing
-judge by `sh bootstrap/gate.sh WORK` (`29e5155f:system/test-cli/docs/gate.md:3-13`).
 
 None identified.
 

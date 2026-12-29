@@ -51,7 +51,7 @@ closure transfer (M0014). Out: orchestration, CI pipelines, vault integration.
 
 ## Bootstrap
 
-Unchanged.
+The seed is unchanged.
 
 ## Demonstration
 
