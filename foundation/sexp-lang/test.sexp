@@ -21,6 +21,5 @@
                   {:directory "box" :target "test-testkit:box"}
                   {:path "case/modules/core.sexp" :target "sexp-lang:library-modules" :artifact "core.sexp"}
                   {:path "case/modules/test.sexp" :target "sexp-lang:library-modules" :artifact "test.sexp"}
-                  {:path "case/modules/walk.sexp" :target "sexp-lang:library-modules" :artifact "walk.sexp"}
                   {:directory "repo" :request :workspace
                    :projects [] :entries [] :fixtures ["host-parameters"]}]}))

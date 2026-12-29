@@ -17,14 +17,13 @@ with one that has none, and with what is no test. One environment, `host`:
 |---|---|---|
 | `walk/` | the test executable of the host, `test` | `sexp-lang:lang-walk`, a target of this project, which states `:executable :restorable` for it: it was `:internal`, and exported its two streams alone |
 | `box/` | the box | `test-testkit:box` |
-| `case/modules/` | the three library modules the host loads: `core.sexp`, `test.sexp` and `walk.sexp` | `sexp-lang:library-modules`, by artifact name |
+| `case/modules/` | the two library modules used by the cases: `core.sexp` and `test.sexp` | `sexp-lang:library-modules`, by artifact name |
 | `repo/foundation/sexp-lang/fixtures/host-parameters/` | the test module and expected report for each case | the named fixture, by `:request :workspace` |
 
 **The script built the target once for each case, through the engine**, with one module of
 the workspace replaced. The scenario starts the executable that the engine built for it, in
-a directory that has what its run is given: `modules/core.sexp`, `modules/test.sexp` and
-`modules/walk.sexp`, placed as artifacts, and
-`tests/modules/walk-test.sexp`, the module of the case. A command is an argument vector.
+a directory with `modules/core.sexp` and `modules/test.sexp` placed as artifacts, and
+`tests/modules/walk-test.sexp` copied from the fixture. A command is an argument vector.
 
 Ten tests, one for each case of the script, with its name: `pure`, `parameters`,
 `one-parameter`, `first-arglist`, `vector-arglists`, `vector-arglists-call`,
