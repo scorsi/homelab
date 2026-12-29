@@ -193,6 +193,39 @@ Install `hlab-test`. Run it in the workspace; run it again; edit one fixture and
   (`be443d59:system/test-testkit/src/acceptance/runs.ml:891-907`), evidence toward criterion 6
   on a harness fixture rather than on the repository.
 
+- **Third advance of `main`** (`be443d59` to `fadf5f8d`, four commits): `claude-opus-5-6` made
+  the workspace copy read only the named projects, root entries and fixtures (`678babea`);
+  added `:request :toolchains` to place the toolchain declaration and pin files, with the
+  temporary convention marked in one place (`a3076457`); and made every scenario name what it
+  is given, with no scenario asked with the workspace naming `bootstrap` (`55e7ef16`).
+  `gpt-6.2-sol` added one table-driven native test for refusals and one assertion on the exact
+  inputs (`fadf5f8d`), adding about 0.3 s to the test product build and no fixture.
+
+  A static review by `gpt-6.2-sol` at high effort found one blocking issue (the copy reopened
+  the workspace root by pathname after the guard checked it), one major issue (the toolchains
+  reader skipped a pin directory named `.git`), and five minor ones. The corrections were
+  squashed into the implementation commits and read afterward only by the orchestrator.
+  The implementer checked the blocking issue by hand: when the workspace was replaced during
+  the read, the earlier build copied the other tree into the store; the corrected build ended
+  with `changed while the workspace was read`. A `.git` pin directory, the 255-byte path
+  component limit and cleanup errors were not exercised. On an archive of the implementation
+  tip the implementer ran the 71 labels of the script's list: 204 runs passed. Four files
+  planted beside the named inputs were absent from the `handoff` run directory.
+
+  The orchestrator ran `sh bootstrap/gate.sh WORK` from a clean checkout of `fadf5f8d` on
+  `shosai` (NixOS, Linux 6.18.66, x86-64) on 2026-12-29. The first run (15:19:14 to 15:29:54 CET)
+  failed at its sixth step, `package-and-test`, with status 1. The native test `test-testkit:host-units`
+  ended with `FAIL a process that ends during the listing is not a failure: Failure("no listing met one of those that end")`.
+  The test fails if none of its fifty iterations meets a process that ends during listing;
+  that failure does not show a defect in the listing (`fadf5f8d:system/test-testkit/tests/host_test.ml:269-289`).
+  The second run on the same revision (15:30:12 to 16:42:08 CET), under the load of six other
+  builds, exited 0 with nine lines ending in `passed` and 204 runs passed in the scenario step.
+  The journal showed no suspend or system temporary-directory cleanup during that run.
+
+  The absent files are evidence toward criterion 13 on the existing command: files outside
+  what the scenario names were absent from its environment. This advance does not yet provide
+  evidence for criteria 12 and 14; the scenario-by-scenario narrowing has not landed on `main`.
+
 No acceptance criterion has been met yet.
 
 ## Divergences
@@ -250,6 +283,22 @@ No acceptance criterion has been met yet.
   and `sexp-lang`: their namespaces and fixtures sit inside projects other scenarios copy to build
   them. Computing a copy from what the build files declare would exclude those extra inputs; it is
   out of scope here and remains a note for a later milestone (`9c5a2a95:system/build-systemtest/docs/cases.md:88-96`).
+- **A proposed entry as a trace**, 2026-12-29: « Peux-tu logger un peu tout ce qui est cité dans une milestone m0019 en proposed pour le moment, je voudrais garder une trace et l'ouvrir si je ne suis toujours pas satisfait après m0018. corrige ce qui te semble pertinent maintenant durant m0017 ou à la fin. »
+  M0019 is proposed after M0018 and records the audit and discussion for the owner to revisit if
+  he is still dissatisfied after M0018 (`fd2a7603:M0019-tests-cost-less-to-keep-and-run.md:1-23`).
+  On its number, also on 2026-12-29: « Y'a pas de m0019 pourquoi tu fait ça? je l'avais delete car c'était une création idiote (une milestone minuscule et mal ordonée), où trouves-tu une trace de m0019? »
+  By the owner's word, the sentence in “Carried from M0007” that says of M0019 “its number is not reused”
+  no longer holds (`fd2a7603:M0017-test-command-runs-only-what-changed.md:381`).
+- **What is corrected now from the audit**: under the owner's instruction above, the orchestrator
+  chose three small corrections. `claude-sonnet-5-6` wrote them and `gpt-6.2-sol` independently
+  reran each experiment once and found no false red on the present inputs. They have not landed
+  on `main`; they join the next advance and add no test, fixture, target or scenario:
+  - An empty vector file or corpus now fails with the file named. An emptied vector file had
+    left `sexp-lang:values` passing; the untouched `printer` group passed all 1,467 cases before
+    and after. The package manager's corpus already failed when empty; its error now names the file.
+  - The `boundary-real` controls check why the program failed.
+  - The language's pure test host visits only `*-test.sexp`. With no argument it went from
+    seven namespaces and one load failure to six namespaces and no failure, with 234 tests both times.
 - **The volume of tests**, 2026-12-29: « En fait globalement, je trouve qu'il y a eu beaucoup trop d'écriture de tests (y'a presque 2x plus de lignes tests/fixtures/cases/action... que de code en lui-même)... et ça a un coup énorme aujourd'hui d'où cette milestone: on passe une heure facile à itérer sur une seule ligne de code modifiée quelque part dans le repo, ce n'est pas viable du tout. »
   The orchestrator's reading for this milestone is to add few tests and keep them cheap. Planted defects
   are run once for the evidence and are not kept as tests; removing an existing check stays the owner's
@@ -265,8 +314,15 @@ No acceptance criterion has been met yet.
   tests and tooling, a ratio of 2.44 (34,875 lines for native tests and local supports, 18,540 for
   test modules in the common language, 21,892 for testkits and 1,823 for declarations). The test product alone had
   9,638 lines of code versus 35,386 of tests and tooling. Of 215 scenario tests, 211 declare
-  a whole-workspace copy. The audit is the owner's, outside the work of this milestone;
-  its findings are being read against the milestone, and no decision has been made yet.
+  a whole-workspace copy. The audit is the owner's, outside the work of this milestone.
+  The owner had its findings logged in M0019 and left to the orchestrator what to correct in M0017
+  (see the bullets above).
+- **The interval by hand**, 2026-12-29: « Non on reste à la main, au plus simple pour le moment ça va changer rapidement ensuite. »
+  From the switch to M0018, the harness suites and native tests are run by hand. Each advance's
+  report says which were run on its revision.
+- **Working in parallel**, 2026-12-29: « Essaie de parallèliser au plus pour accélerer un peu la cadance stp »
+  Narrowing the copies started alongside the switch, with one agent responsible for each test
+  file and one check per scenario using the command available that day. It lands after the switch.
 - **The store's ownership program**, 2026-12-29: « 4. Qu'est-ce qui bloque l'automatisation du programme d'ownership ? Et le backend nspawn résoudrait ça? Sinon on delay pour le moment, avec une note qu'il faudra le porter plus tard. »
   The orchestrator's reading is to defer automation and have whoever changes what it checks run
   it by hand; it is to be ported later to a backend whose environment can give a file a second
@@ -334,6 +390,9 @@ No acceptance criterion has been met yet.
   refused `defscenario` there refuses any such request.
 - An installation replaces nothing: each new root is a new directory, and the configuration
   is edited by hand to name it (`781c4a06:system/test-cli/docs/host.md:264-283`).
+- The native test `test-testkit:host-units` can fail when it does not encounter the race it
+  waits for, as seen once under load (Evidence). If that is the only failure, rerun the request.
+  Recorded here for M0019.
 
 ## Carried from M0007
 
