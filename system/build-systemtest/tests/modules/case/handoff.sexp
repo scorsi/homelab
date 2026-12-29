@@ -8,7 +8,8 @@
 (def build-ms 600000)
 (def build-product ["--product" "build"])
 (def store-labels
-  ["content-addressed-store:archive" "content-addressed-store:caller" "content-addressed-store:header"
+  ["content-addressed-store:archive" "content-addressed-store:caller"
+   "content-addressed-store:canonical-table" "content-addressed-store:header"
    "content-addressed-store:lib" "content-addressed-store:test" "content-addressed-store:ocaml-binding"
    "content-addressed-store:ocaml-binding-test" "content-addressed-store-testkit:ownership"
    "content-addressed-store-testkit:tool"])
@@ -21,7 +22,7 @@
 (def second-row "second: the actions of its report are those of first")
 (def warm-row "warm: what is restored from a store is what was stored")
 (def no-export-row "no-export: a source that is exported is no action, and asking for it publishes nothing")
-(def whole-store-row "whole-store: the nine labels are the whole product")
+(def whole-store-row "whole-store: the ten labels are the whole product")
 
 (def edits
   [{:name "test-source" :path "foundation/content-addressed-store/tests/unit.rs"

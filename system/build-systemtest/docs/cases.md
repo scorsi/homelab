@@ -2174,7 +2174,7 @@ stand-in at `env`.
 | `build-cli`, `build-engine`, `build-rules-c`, `build-rules-ocaml`, `build-rules-rust` | the engine, its rules and its command: what the scenario builds twice and edits |
 | `sexp-lang` | the language library, which the engine links and which every build file is written with |
 | `content-addressed-store` | the store, whose binding and whose archive the engine links; five of the edits are in it or follow from it |
-| `content-addressed-store-testkit` | two of the nine labels, and the row `whole-store`, which holds the nine to the product: four files |
+| `content-addressed-store-testkit` | two of the ten labels, and the row `whole-store`, which holds the ten to the product: four files |
 
 - **`--product build` is the product as the copy holds it**: the five projects of the first
   row. `build-testkit`, the tools of the cases, and `build-systemtest`, which holds tests and
@@ -2196,7 +2196,7 @@ stand-in at `env`.
 |---|---|
 | `G1` | `built/hlab-build`: the engine that the request built |
 | `G2` | `DIR/g1.out/build-cli/hlab-build/hlab-build`: the engine that the first build restores |
-| `LABELS` | `--product build`, and nine labels: `content-addressed-store:archive`, `:caller`, `:header`, `:lib`, `:test`, `:ocaml-binding`, `:ocaml-binding-test`, `content-addressed-store-testkit:ownership` and `content-addressed-store-testkit:tool`. The engine takes one `--product`: the store's product is asked by its targets |
+| `LABELS` | `--product build`, and ten labels: `content-addressed-store:archive`, `:caller`, `:canonical-table`, `:header`, `:lib`, `:test`, `:ocaml-binding`, `:ocaml-binding-test`, `content-addressed-store-testkit:ownership` and `content-addressed-store-testkit:tool`. The engine takes one `--product`: the store's product is asked by its targets |
 | `S1`, `I1`; `S2`, `I2` | two stores and two indexes, `DIR/s1`, `DIR/i1`, `DIR/s2`, `DIR/i2`, each new when its build starts |
 | `F` | `repo/system/build-systemtest/fixtures/handoff/`, the fixture `handoff`: the lists of the edits |
 
@@ -2251,7 +2251,7 @@ into the store in a trace.
 |---|---|---|
 | `warm` | `build-by` `G2`, of `LABELS`, on `S2` and `I2`, to `warm.out` | status 0; no request; no `executed` line; each `hit` line has the label, the action and the key of an `executed` line of `second`, and they are as many; `same-tree` of `g2.out` and of `warm.out` prints `same`, with no allowance: **what is restored from a store is what was stored** |
 | `no-export` | the same without `content-addressed-store:header`, to `no-export.out` | status 0; no request; the actions of its report are those of `warm`: a source that is exported is no action, and asking for it publishes nothing |
-| `whole-store` | `build-by` `G2`, of `--product content-addressed-store` alone, to `store.out` | status 0; no request; `same-tree` of `g2.out/content-addressed-store` and of `store.out/content-addressed-store` prints `same`, and so for `content-addressed-store-testkit`: **the nine labels are the whole product** |
+| `whole-store` | `build-by` `G2`, of `--product content-addressed-store` alone, to `store.out` | status 0; no request; `same-tree` of `g2.out/content-addressed-store` and of `store.out/content-addressed-store` prints `same`, and so for `content-addressed-store-testkit`: **the ten labels are the whole product** |
 
 - **The store without write bits and the rows say two things.** The store shows that
   nothing is published; "no request" and "no `executed` line" are what the build says of
