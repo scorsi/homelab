@@ -89,19 +89,25 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
   run directory; it contains no package manager. A candidate's platform is stated by the
   scenario. Its source revision is the word `workspace`, stated by the test command: it is
   prepared from the workspace as it is, which may be no revision, and is never delivered.
-  - A scenario that makes a tool of the homelab work on a workspace may place two things of the
-    request: a copy of its workspace, of the projects and of the entries of the root that
-    the content names, each by its name, whose files are inputs of the run; and the build
-    configuration of the request, which locates the toolchains: its bytes are in the key of
-    the run. It still names no path.
+  - A scenario that makes a tool of the homelab work on a workspace may place three things of
+    the request: a copy of its workspace, of the projects, of the entries of the root and of
+    the fixtures that the content names, each by its name, whose files are inputs of the run;
+    the toolchain declaration and the pins of that workspace; and the build configuration of
+    the request, which locates the toolchains: its bytes are in the key of the run. It still
+    names no path.
+  - A fixture is an entry of `fixtures/` in the directory of the test file, by convention, as a
+    scenario namespace is a file of `tests/modules/`: a scenario names those of its own test
+    file alone. A copy holds what it names and no other file: no word means the whole workspace.
 - **Toolchains**: until toolchains are packages, those of the host are part of what an
   environment has, as they are for the build engine and the package manager: a configuration
   locates them, no scenario declares them, and none is a host capability. An environment sees
   them where the host has them, and cannot change them.
   - They enter no key by themselves. A run that builds takes the toolchain declaration and the
-    pins of its workspace with the copy, so its key covers them, and the engine that it runs
-    refuses a root that those pins do not vouch for: the identity of a toolchain is, as for a
-    build action, what its installer vouches for.
+    pins of its workspace, by a content of their own, so its key covers them, and the engine
+    that it runs refuses a root that those pins do not vouch for: the identity of a toolchain
+    is, as for a build action, what its installer vouches for. Where they lie is a convention
+    that the test product holds until they are packages. The pins are no part of the seed
+    (HOMELAB-ADR-0011): no scenario asked with the workspace copies the seed.
 - **Runner**: what executes a scenario's test, the test program of its run. Its inputs are the
   normalized declaration, the files of the import closure as planning read them, and the
   contents; it resolves namespaces among those files alone. The key of the run therefore covers
@@ -138,6 +144,12 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
 - A test file that names tests by value: evaluating a declaration would load what runs.
 - A dry run of the procedure against recording capabilities: its path depends on what runs.
 - A list of the scenarios to ask, kept beside the test files: a scenario could be in no list.
+- A fixture named by a path, or reached only as artifacts placed file by file: a scenario would
+  name a workspace path, or a fixture tree would be one target for each of its directories.
+- The whole workspace as an implied copy: what a checkout holds besides the sources would be
+  an input, and any change would run every such scenario again.
+- The directory of the seed copied for its pins: a seed is outside the test path, and an edit
+  of one of its scripts would run every scenario that builds again.
 - One field for how a scenario is asked and another for whether its pass is kept: a scenario by
   name whose pass is kept would be a hit on what no key holds.
 - The build configuration out of the key: a pass would be a hit after a limit or a root changed.
@@ -188,6 +200,10 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
 - A scenario makes the installed engine build a copy of the workspace inside an environment,
   with the host's toolchains, and cannot write under a toolchain root. Change a pin of the
   workspace: its run is made again.
+- Edit one fixture: every run whose inputs hold it is made again, by its name or by a copy that
+  encloses it, and no other. A fixture that its directory lacks, and a copy that names
+  nothing, are refused, located. A file beside what a copy names is not in its environment.
+- Edit a script of the seed: no run of a scenario asked with the workspace is made again.
 - Steps named out of alphabetical order are reported in the order they ran. Kill the runner or
   exhaust its memory at each operation in turn: an infrastructure error, with the events so far.
 - A scenario cancelled at its soft deadline reports what its `finally` blocks logged within the
