@@ -1,7 +1,7 @@
 # The gate
 
 > **What replaces this is proposed in [`landing.md`](landing.md)**, under the owner's rule of
-> 2026-12-29 (HOMELAB-ADR-0011, proposed): no gate, the test command run on the workspace,
+> 2026-12-29 (HOMELAB-ADR-0011): no gate, the test command run on the workspace,
 > which runs again only what changed. What follows is what `main` runs until then, and is
 > not the direction.
 

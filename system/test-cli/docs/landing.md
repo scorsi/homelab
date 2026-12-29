@@ -1,7 +1,7 @@
 # The test command, run on the workspace: the design to reach
 
 **Proposed, and not implemented.** [`gate.md`](gate.md) describes the script that `main` runs today. This
-document is the owner's model of 2026-12-29 (HOMELAB-ADR-0011, proposed), and the distance
+document is the owner's model of 2026-12-29 (HOMELAB-ADR-0011), and the distance
 from today to it.
 
 > One runs `hlab-test` at the root of the repository, and it runs again what changed and only
@@ -22,7 +22,7 @@ register of the decisions.
 | What is run again | nothing that the index of passes holds: a second request is a `hit` for each run. **The script gives each run a new index**, so nothing is ever reused | what changed, since the index is kept |
 | What a kept pass is trusted on | [its key](../../test-engine/docs/reuse.md#the-key-of-a-run), which lacks [four inputs](#what-a-key-must-hold) | a key that holds every input of the verdict, or a pass that is never kept |
 | What is built for the tests | by `hlab-build`, which the command starts for each project, and which reuses what did not change | the same |
-| What is started beside it | a bootstrap, five builds, an ownership program, ten suites, a second request | nothing, once [the native tests are test runs](#what-the-script-starts-besides) |
+| What is started beside it | a bootstrap, five builds, an ownership program, ten suites, a second request | nothing, once [the native tests are test runs and the cases of the suites are scenarios](#what-the-script-starts-besides) |
 
 The reuse is built already: the key, the index, the hit. What is missing is that nothing
 keeps the index, that a key does not hold all it must, and that a person cannot ask for
@@ -56,7 +56,7 @@ that a choice is written once for a host instead of typed at each request.
 | `--work` | a line `work PATH`: the command's own directory, as today |
 | `--out`, `--trace` | made under `work`, and replaced at each request |
 | `--workspace` | the working directory |
-| `--revision` | to settle: [a candidate records it](../../package-manager/docs/candidates.md#the-source-revision), no package node holds it, and a workspace with changes has none |
+| `--revision` | nothing: a request states no source revision (TEST-ADR-0001), and the candidate of a test records the word `workspace`, stated by the test command (TEST-ADR-0002) |
 | `LABEL...` | optional |
 
 - A line that is missing is a `config` error, as an option that is missing is a `usage`
@@ -68,13 +68,14 @@ that a choice is written once for a host instead of typed at each request.
 The command already builds the index of projects and evaluates each test file that a label
 names. Without a label it evaluates every `test.sexp` of the workspace.
 
-**A scenario states how it is asked**, in its `defscenario`, as a required field with two
-values (their names are to settle):
+**A scenario states how it is asked**, in its `defscenario`, as a required field, `:asked`,
+with two values (TEST-ADR-0002):
 
-- **of a run on the workspace**: asked when no label is given; its passes are kept;
-- **by name only**: asked when its label is given, and then always run, never a hit. It is
-  what a scenario says when its verdict depends on something that no key can hold: the
-  network, a program of the host, a configuration that hides paths.
+- **`:with-workspace`**, of a run on the workspace: asked when no label is given, and may
+  also be named; its passes are kept;
+- **`:by-name`**, by name only: asked when its label is given, and then always run, never a
+  hit. It is what a scenario says when its verdict depends on something that no key can hold:
+  the network, a program of the host, a configuration that hides paths.
 
 This takes the place of `gate.labels`, `on-demand.labels` and `hidden.labels`, and of the
 suite `checks labels`, which existed because a scenario could be in no list.
@@ -93,7 +94,7 @@ every input that the verdict depends on. Read in `reuse.md` and `planning.md`: f
 | # | Input | Today | What it takes | Cost |
 |---|---|---|---|---|
 | 1 | **The build configuration that a run is given**: the limits of the engine, the `environment` lines, the paths of the toolchain roots | its path alone is in the key, "and nothing of its bytes" | the input of the third kind carries the reference of its bytes | 40 lines and the vectors of the key; a new version of the key, so every kept pass is lost once; a key then depends on paths of the host, and a pass is of the hosts that have that configuration |
-| 2 | **What the toolchain roots hold** | nothing. A run with a copy of the workspace has the catalog and the pins, and the engine checks each root against them. A run that reaches a compiler without that copy, as the cases behind the stand-in toolchain do, has nothing | until toolchains are packages: for each root that the configuration of a run names, the hash that its installer vouches for, as an input; the test command then knows where an installer leaves it. After (M0011): a toolchain is a root that the package system installs, an input of the second kind that the key has already | now: 40 lines and a contract with the build product. After M0011: none in the key; each scenario states the toolchains that it needs (the open question of TEST-ADR-0002) |
+| 2 | **What the toolchain roots hold** | nothing. A run with a copy of the workspace has the catalog and the pins, and the engine checks each root against them. A run that reaches a compiler without that copy, as the cases behind the stand-in toolchain do, has nothing | until toolchains are packages: nothing more in a key (TEST-ADR-0002), and a change of what a root holds is followed by [a run from nothing](#a-run-from-nothing). After (M0011): a toolchain is a root that the package system installs, an input of the second kind that the key has already | none in the key; after M0011, each scenario states the toolchains that it needs (the open question of TEST-ADR-0002) |
 | 3 | **What the test configuration hides** | `hidden-path` lines are in no key. `hidden-runs` passes only where the toolchains are hidden, every case that builds only where they are seen: one index cannot hold both | no key change: `hidden-runs` is **by name only**, asked with a configuration of its own. After M0011 it is a scenario whose environment has no toolchain, and of a run on the workspace again | one field of one scenario |
 | 4 | **The host itself**: what the directories of the `PATH` hold (`git`, `gpgv`, `curl`), the network, the kernel | in no key, and no key can hold them | a scenario that depends on one is **by name only**. The base shell and utilities are trusted, as they are for a build (BUILD-ADR-0003) | the field, on the scenarios of `bootstrap/test.sexp` |
 
@@ -105,8 +106,8 @@ that was wrong leaves passes that are wrong. That is what a run from nothing is 
 scenarios of the build product have it, each file an input, so any change of any file of the
 repository runs them all again: the README as the engine. Nothing is wrong, and "only what
 changed" is then true of a change of a scenario or of a fixture, not of a source. Narrowing it
-means that a case states which projects it copies: every one of those cases is read again.
-It is not part of the first step.
+means that a content names the projects and the entries of the root that it copies
+(TEST-ADR-0002): every one of those cases is read again. It is part of the first step.
 
 ## What the script starts besides
 
@@ -114,30 +115,32 @@ It is not part of the first step.
 |---|---|
 | the bootstrap | **nothing**: the engine is installed, the toolchain roots are named by its configuration |
 | five builds of a product, which run the native tests as actions | **first, as today**: `hlab-build build --product P`, by whoever wants them, which reuses what did not change. **Then**: the build engine compiles them and `hlab-test` runs them, as runs of a program that states no class; they are found as the scenarios are, and the builds leave |
-| the ten suites of `checks` | **test runs of `hlab-test`**, with the native tests: see below |
+| the ten suites of `checks` | **scenarios** of the system tests of the test product: see below |
 | the ownership program of the store | by hand, by whoever changes what it checks, until an environment has a second owner; then a scenario |
 | the hidden request | `hidden-runs`, by name, with its configuration |
 | `git archive`, the refusal of a checkout with changes | nothing: the command tests the workspace in which it is started |
 
 ### The test product judging itself
 
-The suites of `checks` judge the test command from outside: a runner that passes everything
-would pass a scenario about itself. That stays true, and needs no launcher, because **the
-command that runs is not the command that is judged**:
+The cases of the suites of `checks` become scenarios of the system tests of the test product,
+and the harness leaves (HOMELAB-ADR-0011). That needs no launcher, because **the command
+that runs is not the command that is judged**:
 
 - `hlab-test` is installed. It was judged when its own revision landed.
 - What a run tests is the test command **that the workspace builds**, an artifact, as the
   cases of the engine test `built/hlab-build` and not the installed engine.
-- Each suite is a program that states no class and whose status is its whole verdict: a
-  native test. The installed command runs it, with the built command, the runner, the
-  tracer and the tables as its inputs. Its pass is kept, so a suite runs again when the
-  test product changes, and not otherwise.
+- The exception: a workspace that changes the interface between the command and the runner is
+  tested by the `hlab-test` that it builds, installed first (TEST-ADR-0002).
 
-**Not chosen**: a target whose test action runs the suites. It is where the native tests are
-today and leave from; and an action has neither the namespaces nor the tracing that the
-suites need stated as a capability of the host.
+**Not chosen**:
 
-**Until the native tests are test runs**, the ten suites are ten commands, run by whoever
+- a native harness that judges the test product from outside: "a second thing that tests"
+  (HOMELAB-ADR-0011);
+- a target whose test action runs the suites. It is where the native tests are today and
+  leave from; and an action has neither the namespaces nor the tracing that the suites need
+  stated as a capability of the host.
+
+**Until those scenarios exist**, the ten suites are ten commands, run by whoever
 changes the test product. That interval is the one place where a script would be written
 again: it is the reason to do the two steps close together.
 
@@ -160,7 +163,7 @@ An act, not the routine: `hlab-test run` with a configuration whose `passes`, `s
 
 - a doubt about a key: a pass that should not be one;
 - a change of the host that no key holds: a kernel, a base utility, and a toolchain root
-  until input 2 is in the key;
+  until toolchains are packages;
 - a new `hlab-test`, `hlab-build` or `hlab-package` whose correction changes verdicts;
 - the evidence of a milestone, when the owner wants it so.
 
@@ -186,8 +189,10 @@ it from the workspace.
 ## The steps
 
 1. **The test command run on the workspace**: the configuration file, the scenarios found,
-   the field of a scenario, the index kept, inputs 1, 3 and 4. `hlab-test` installed.
-2. **The native tests and the suites as test runs**: the build engine runs no test.
+   the field of a scenario, the index kept, inputs 1, 3 and 4, the copy of the workspace
+   narrowed. `hlab-test` installed.
+2. **The native tests as test runs, and the cases of the suites as scenarios**: the build
+   engine runs no test.
 3. With toolchains as packages (M0011): input 2, and `hidden-runs` as an ordinary scenario.
 
 After step 1 a person runs one command for the scenarios, and builds the products for their
