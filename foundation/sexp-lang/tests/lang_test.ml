@@ -95,7 +95,7 @@ let test_namespaces root =
         (fun found entry ->
           let path = Filename.concat directory entry in
           let directory = is_directory path in
-          if not (directory || Filename.check_suffix entry extension) then found
+          if not (directory || Filename.check_suffix entry ("-test" ^ extension)) then found
           else
             let part = if directory then entry else Filename.chop_suffix entry extension in
             if part = "" || String.contains part '.' then (

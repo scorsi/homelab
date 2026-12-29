@@ -582,9 +582,10 @@ directory:
 lang_test [TESTS_ROOT [LIBRARY_ROOT]]
 ```
 
-The roots are `tests/modules` and `modules` by default. Every `*.sexp` file under the tests root
-is a test namespace of the product `sexp-lang`, by the same mapping as the library:
-`tests/modules/core-test.sexp` is `sexp-lang.core-test`. The resolver looks in the tests root,
+The roots are `tests/modules` and `modules` by default. Every `*-test.sexp` file under the tests
+root is a test namespace of the product `sexp-lang`, by the same mapping as the library:
+`tests/modules/core-test.sexp` is `sexp-lang.core-test`. The other files of `tests/modules` are
+scenario namespaces, which the test command runs. The resolver looks in the tests root,
 then in the library root, and allows every require. It resolves only namespaces of the product;
 another one is refused with `namespace N is not of the product sexp-lang`. Each namespace is
 loaded in an evaluation of its own, with the kernel as the only interface, then each of its
