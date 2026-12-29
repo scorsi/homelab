@@ -160,7 +160,8 @@ Install `hlab-test`. Run it in the workspace; run it again; edit one fixture and
   `claude-sonnet-5-6` wrote the changes in `84be16b3` and `37cd339d`. `gpt-6.2-sol` reviewed them;
   the orchestrator checked the last three corrections in the diff, which the reviewer did not reread.
 - **First engine installed**: `gpt-6.2-sol` replayed the host procedure written by `claude-fable-5-2`
-  (`9e5cefb4:system/test-cli/docs/host.md:122-195`) from a clean checkout of `37cd339d` on the same host.
+  from a clean checkout of `37cd339d` on the same host. The procedure is now published at
+  `e5bdb5a8:system/test-cli/docs/host.md:130-213`.
   `hlab-package` installed both commands under `~/.local/state/hlab/installed/1`. The second identical
   `hlab-build build` request for `--product build` exited 0: 132 hits, no executions. Not verified by another agent.
 
@@ -174,7 +175,7 @@ Install `hlab-test`. Run it in the workspace; run it again; edit one fixture and
   effort found no blocking or major issues and five minor ones. The implementer applied the
   corrections and squashed them into its two commits; only the orchestrator read the corrections.
 
-  Before changing the joined tree (`c63d1343`), the test writer built all five products with
+  Before adding the tests to the join (published counterpart `06a91120`), the writer built all five products with
   their native tests and ran four `test-testkit:checks` suites on `shosai`: `vectors` 6/6,
   `formats` 12/12, `small` 17/17 and `acceptance` 19/19. The product's key and the independent
   vectors agreed. Three one-off defect plants each failed the intended assertion: accepting a
@@ -269,9 +270,11 @@ Install `hlab-test`. Run it in the workspace; run it again; edit one fixture and
   `content-addressed-store`, `build`, `package` and `test`, including their native test targets.
   All passed, with some actions reused. The verifier also ran the nine `test-testkit:checks`
   suites: `acceptance`, `supervision`, `passes`, `small`, `runner`, `isolation`, `vectors`,
-  `formats` and `tracer`, with 770 cases passed. The verifier's removal checks (section 9 of
-  the verification report) found no tracked script, label lists or old notes, no `gate-order`
-  or `checks labels` references, and a
+  `formats` and `tracer`, with 770 cases passed. The separate reviewer repeated the five
+  product builds and nine suites on `e5bdb5a8`: all build actions hit and all 770 suite cases
+  passed (`26b9665c:M0017-test-command-runs-only-what-changed.md:709-713`).
+  The verifier's removal checks found no tracked script, label lists or old notes, no
+  `gate-order` or `checks labels` references, and a
   status-2 unknown-suite refusal from `checks labels`. The join's searches found only the
   `test-command` namespace and test barriers named `gate`; neither set of searches found a
   document that still says a script judges a revision (`627dde61`, `dcb930a2`, `010b9706`, `6cfe9669`).
@@ -346,12 +349,21 @@ Install `hlab-test`. Run it in the workspace; run it again; edit one fixture and
   and 785 hit before the runs, using the index initialized by the candidate. The immediate
   repeat exited 0 in 4.4 s with 194 `hit` on the same keys and no build actions executed.
 
-  The five product builds with native tests and the nine harness suites were run by the fourth
-  advance's verifier on `94051ef1`, not on `e5bdb5a8`. The only differences between them are
+  This verifier did not separately run the five product builds with native tests or the nine
+  harness suites. The fourth advance's verifier ran them on `94051ef1`, and the separate
+  reviewer repeated them on `e5bdb5a8` as noted above. The only differences between the revisions are
   `bootstrap/test.sexp` and eight documents: the root `README.md`, `bootstrap/README.md`,
   `bootstrap/tests/README.md`, `system/test-cli/README.md`, `system/test-cli/docs/cli.md`,
   `system/test-cli/docs/verification.md`, `system/test-engine/docs/planning.md` and
   `system/test-engine/docs/runs.md`. No product source or native test changed.
+
+- **After the reference revision** (`e5bdb5a8` to `c98f38de`): `claude-sonnet-5-6` updated seven
+  project rows of the root `README.md` (`f07b77cf`) and corrected the `system/test-runner` and
+  `system/test-backend-process` READMEs (`c98f38de`). Only the author read both documentation
+  commits. The orchestrator judged a clean checkout of `c98f38de` on `shosai` with the installed
+  `hlab-test run --config FILE`: status 0 in 5 s, `planned 194`, 193 `hit` and one `pass`,
+  `build-systemtest:consumers`, whose copy holds the two projects. No builds or suites were run
+  by hand. The reference revision remains `e5bdb5a8`, which the separate review judged.
 
 The separate review determines which acceptance criteria are met; this entry records the evidence.
 
@@ -391,7 +403,7 @@ The separate review determines which acceptance criteria are met; this entry rec
 - **Discovery is unchanged; the checkout holds nothing private**, 2026-12-29: « La découverte dans un checkout : ouais d'ailleurs tu peux delete passation-locale. Fait comme tu suggères. »
   The orchestrator deleted the Git-ignored private directory at the root on the owner's word;
   the three commands still list every real directory under the root except those named `.git`
-  (`781c4a06:system/test-cli/docs/cli.md:48-62`).
+  (`e5bdb5a8:system/test-cli/docs/cli.md:48-62`).
 - **Tests of the command's new behaviour**, 2026-12-29: « Où vivent les tests du nouveau comportement de la commande ? au plus simple. »
   The orchestrator's reading is to add rows to existing harness cases and use native unit tests.
   Also on 2026-12-29: « "Tests du nouveau comportement : au plus simple": je précise que c'est temporaire puisque ça va être delete dans M0018 right? »
@@ -404,12 +416,11 @@ The separate review determines which acceptance criteria are met; this entry rec
   the builds and suites run by hand as each advance's report records.
 - **What the code does not guarantee when another process changes the work directory during a request**:
   the specification promised that nothing would be removed or written outside the locked work
-  directory. Two static review rounds by `gpt-6.2-sol` left four cases where another process's
-  change between a check and a later use can go unnoticed:
-  - Cleanup can still empty a stale run directory that has been moved outside the work directory.
-  - The staging file and run outputs are accessed by path, so their writes or cleanup can go elsewhere.
-  - A protected configuration file absent at the check can later be read at a path the configuration does not hide.
-  - The build and package commands can receive work paths that were not rechecked for that invocation.
+  directory. In its second static review `gpt-6.2-sol` left two blocking and two major findings:
+  - **Blocking**: cleanup can empty a stale `run` directory moved out of the work directory while the command waits.
+  - **Blocking**: access to the staging file and run outputs uses pathnames, so writes or cleanup can go elsewhere.
+  - **Major**: a protected configuration file absent at the check can later be read outside the hidden paths.
+  - **Major**: work paths given to the build and package commands are checked once per batch, not for each invocation.
 
   The orchestrator told the owner on 2026-12-29 that M0017 would not harden the code further;
   the owner may reverse that decision. “What a request relies on” states the conditions and
@@ -422,12 +433,12 @@ The separate review determines which acceptance criteria are met; this entry rec
   system changes, subject to the known limitations below. The design names eight projects:
   `build-cli`, `build-engine`, `build-rules-c`, `build-rules-ocaml`, `build-rules-rust`, `sexp-lang`,
   `content-addressed-store` and `content-addressed-store-testkit`, plus the toolchains content and the
-  named `handoff` fixture (`9c5a2a95:system/build-systemtest/docs/cases.md:2028-2054`). No scenario
+  named `handoff` fixture (`e5bdb5a8:system/build-systemtest/docs/cases.md:2162-2193`). No scenario
   asked with the workspace is to name a layer or copy every project. Criterion 14's sentence on
   `handoff` no longer holds, and criterion 4 needs no exception for `handoff` on the build and
   package systemtest edits.
   Also on 2026-12-29: « oui ok pour les six choses que handoff cesse de vérifier. » The owner accepted
-  these removals and the remaining coverage (`9c5a2a95:system/build-systemtest/docs/cases.md:2205-2223`):
+  these removals and the remaining coverage (`e5bdb5a8:system/build-systemtest/docs/cases.md:2343-2360`):
   - The 36 test product targets held by name: shown nowhere else; for the test product's own scenarios in M0018.
   - The 24 lines of the three `.affected` lists and the computed test product entries: cross-product effects are shown by `affected-summary`.
   - Six lines of `ocaml-library-convention.declared`: convention changes are still checked in `handoff` on the six retained targets.
@@ -435,10 +446,11 @@ The separate review determines which acceptance criteria are met; this entry rec
   - Whole-repository summaries: no scenario checks them; request planning still evaluates the workspace and catches refused build files.
   - Comparing `build-testkit` and `build-systemtest` targets across two generations: `handoff` still compares the engine, library, rules and command; the request builds the inspector and witness once.
 
-  Criterion 4 still does not hold as written for the eight scenarios of `content-addressed-store`
-  and `sexp-lang`: their namespaces and fixtures sit inside projects other scenarios copy to build
-  them. Computing a copy from what the build files declare would exclude those extra inputs; it is
-  out of scope here and remains a note for a later milestone (`9c5a2a95:system/build-systemtest/docs/cases.md:88-96`).
+  The designer found that criterion 4 still does not hold as written for the eight scenarios of
+  `content-addressed-store` and `sexp-lang`: their namespaces and fixtures sit inside projects
+  other scenarios copy to build them. Treating them as an exception is the orchestrator's reading;
+  the owner's word is asked. A copy computed from what build files declare would exclude those
+  extra inputs, but is out of scope here (`e5bdb5a8:system/build-systemtest/docs/cases.md:94-102`).
 - **A proposed entry as a trace**, 2026-12-29: « Peux-tu logger un peu tout ce qui est cité dans une milestone m0019 en proposed pour le moment, je voudrais garder une trace et l'ouvrir si je ne suis toujours pas satisfait après m0018. corrige ce qui te semble pertinent maintenant durant m0017 ou à la fin. »
   M0019 is proposed after M0018 and records the audit and discussion for the owner to revisit if
   he is still dissatisfied after M0018 (`fd2a7603:M0019-tests-cost-less-to-keep-and-run.md:1-23`).
@@ -493,8 +505,8 @@ The separate review determines which acceptance criteria are met; this entry rec
 
   Criterion 14's sentence on `handoff` no longer holds.
 - **What each scenario costs**: selected first-pass wall times on the loaded host, including
-  preparation, heaviest first. The complete tables are in the build, package and foundation
-  narrowing reports.
+  preparation, heaviest first. The [complete timing table](./M0019-tests-cost-less-to-keep-and-run.md#scenario-costs)
+  is in the M0019 log.
   - `handoff` 501 s (394 s in the join), `live-mmap` 399 s, `read-only-toolchains` 310 s, store `callers` 301 s.
   - `crate-chain` 154 s, `boundary-real` 139 s, `toolchains` 129 s, `store` 121 s.
   - `install-faults` 115 s, `candidate` 89–98 s, store `corruption` 93 s.
@@ -540,6 +552,38 @@ The separate review determines which acceptance criteria are met; this entry rec
   `fresh-environments` also passed. No host setting changed and nothing landed. The probe did not
   establish tracing of the inner command, inner `hlab-package` execution, or failure, timeout and
   kill handling for inner runs.
+- **Answers to the separate review** (`26b9665c:M0017-test-command-runs-only-what-changed.md:718-766`):
+  1. Known limitations now records host files that can affect a verdict without entering its key.
+     The second sentence of criterion 13 and the first invariant promise more; the owner's word is asked.
+  2. Known limitations gives the reviewer's measured cost of whole-project copies, including
+     document edits that rerun `handoff`. M0019 logs a copy derived from build files as a possible remedy.
+  3. The work-directory divergence now names the two blocking and two major findings. The
+     owner's confirmation of the decision to leave them is recorded above.
+  4. The citations now point to the published passages. For the pre-test join of the second
+     advance, `06a91120` is the published counterpart; it includes the squashed review corrections.
+  5. The switch departed from `e5bdb5a8:ORCHESTRATION.md:39-42`: “Tests and reviews go to a model
+     family other than the implementer's.” The orchestrator let `claude-opus-5-6` write the rows
+     and assertions adapting the existing tests and harness to the new request (about 143 lines),
+     to keep the change in one piece and under the owner's steer on test volume (`7a212c4f`, `d033880a`).
+     Another family (`gpt-6.2-sol`) reviewed twice statically and ran the fourth advance's verification;
+     the separate review repeated the builds and suites on the reference revision.
+  6. The stand-in cases diverge from TEST-ADR-0002's requirement that a run that builds take the
+     toolchain declaration and pins (`db78b097:TEST-ADR-0002-scenarios-declarations-planning-and-runner.md:101-110`).
+     `crate-chain` and `producer`, for example, start the pinned Rust compiler by path as an oracle
+     without taking the toolchains content. The build configuration is in their key and names the
+     root (`e5bdb5a8:system/build-systemtest/docs/cases.md:79-82`, `:1308`). Logged for M0019.
+  7. The [complete timing table](./M0019-tests-cost-less-to-keep-and-run.md#scenario-costs) is in M0019.
+     The orchestrator promised the owner what each scenario alone checks and did not produce it.
+     It is left for M0019, starting from the audit's description of the 78 scenarios.
+  8. On `main` after `e5bdb5a8`, `f07b77cf` corrects seven project rows in the root `README.md`
+     and `c98f38de` corrects the `test-runner` and `test-backend-process` READMEs. The host
+     configuration is pointed to the last installed root in the cleanup. The `host-units`
+     limitation now says to rerun the build. The register is left as it is by the owner's word,
+     recorded above.
+
+  Before closing, the owner's word is asked on criterion 13's second sentence and on the
+  exception to criterion 4 for the eight store and language scenarios, which is the designer's
+  finding and the orchestrator's reading rather than an owner decision.
 
 ## Known limitations
 
@@ -558,19 +602,23 @@ The separate review determines which acceptance criteria are met; this entry rec
   first.
 - A file change under any watched directory in a checkout while a build runs fails the request
   (`inputs-changed`). The engine watches every directory it discovers, including `adr/`, `docs/`
-  and `milestones/` under the owner's checkout (`781c4a06:system/test-cli/docs/cli.md:48-61`).
+  and `milestones/` under the owner's checkout (`e5bdb5a8:system/test-cli/docs/cli.md:48-61`).
 - Git-ignored files inside a named project are copied and tested: the workspace as it is.
 - A scenario that copies a project whole runs again when any file in that copy changes.
   This includes `handoff` on a document or test in any of its eight projects. A change to the bytes of
   the runner or a test tool shared by all scenarios runs every scenario again
-  (`9c5a2a95:system/build-systemtest/docs/cases.md:2049-2054`).
+  (`e5bdb5a8:system/build-systemtest/docs/cases.md:2183-2193`). The reviewer measured that adding
+  one line to the README of `build-engine`, `sexp-lang` or `build-rules-ocaml` would rerun 148,
+  143 or 117 of 194 runs respectively; `handoff` reruns even for a document of the store or
+  language (`26b9665c:M0017-test-command-runs-only-what-changed.md:732-738`).
 - After the switch nothing automatically starts the store's ownership program.
 - A request without a label evaluates every test file, including `bootstrap/test.sexp`; a
   refused `defscenario` there refuses any such request.
 - An installation replaces nothing: each new root is a new directory, and the configuration
-  is edited by hand to name it (`781c4a06:system/test-cli/docs/host.md:264-283`).
+  is edited by hand to name it (`e5bdb5a8:system/test-cli/docs/host.md:250-271`).
 - The native test `test-testkit:host-units` can fail when it does not encounter the race it
-  waits for, as seen once under load (Evidence). If that is the only failure, rerun the request.
+  waits for, as seen once under load (Evidence). If that is the only failure, rerun the build
+  of the `test` product.
   Recorded here for M0019.
 - Another process changing paths during a request can defeat checks for stale-run cleanup,
   staging and output writes, configuration hiding, and paths passed to the build and package commands
@@ -582,6 +630,12 @@ The separate review determines which acceptance criteria are met; this entry rec
 - A key can depend on the resolved scratch path through the bytes of a Rust tool. Changing
   scratch reruns every scenario holding the changed tool; a run whose artifacts are byte-identical
   can still hit (`dad48ab6:system/test-cli/docs/cli.md:556-569`).
+- An environment sees the host read-only except for the paths of the request and its `hidden-path`
+  lines. A scenario that reads a visible host file outside its inputs can pass; changing that
+  file can still leave a hit. The reviewer found no such reads in the scenarios of `main` beyond
+  the trusted base system and toolchains. TEST-ADR-0002 says paths are hidden, not absent
+  (`db78b097:TEST-ADR-0002-scenarios-declarations-planning-and-runner.md:80-85`;
+  `26b9665c:M0017-test-command-runs-only-what-changed.md:720-731`).
 
 ## Carried from M0007
 

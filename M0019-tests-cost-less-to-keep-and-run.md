@@ -274,9 +274,103 @@ of that entry.
   `test-cli:runner` (`94051ef1:system/build-systemtest/test.sexp:388-399`, `:system/build-systemtest/docs/cases.md:961-973`).
 - **Scratch-dependent keys**: a different resolved scratch path changes the bytes of a Rust tool and
   reruns scenarios that hold it; byte-identical artifacts can still hit (`dad48ab6:system/test-cli/docs/cli.md:556-569`).
-- **What each scenario costs** on the loaded host, with preparation included
-  (`cbdce366:M0017-test-command-runs-only-what-changed.md:420-429`): `handoff` 501 s, `live-mmap` 399 s,
-  `read-only-toolchains` 310 s, store `callers` 301 s, `crate-chain` 154 s, `boundary-real` 139 s, `toolchains` 129 s.
+- **What each scenario alone checks** was not produced in M0017. Start with the audit's
+  description of the 78 scenarios at `9cf947da`; the wall-time measurements below answer only
+  how long requests took.
+- **Pinned compiler without pins in the key**: `crate-chain` and `producer`, among the cases
+  behind the stand-in toolchain, call the real Rust compiler by path as an oracle without a
+  toolchains content. The keyed build configuration names the root
+  (`e5bdb5a8:system/build-systemtest/docs/cases.md:79-82`, `:1308`;
+  `26b9665c:M0017-test-command-runs-only-what-changed.md:754-758`).
+- **Host files outside scenario inputs**: reading a visible host file can yield a pass that
+  still hits after the file changes. The reviewer proposed a `hidden-path` for the user's home while
+  keeping the toolchains and the actions' `PATH` in sight
+  (`26b9665c:M0017-test-command-runs-only-what-changed.md:720-731`).
+
+#### Scenario costs
+
+These are wall times during narrowing for the first full passing request of each label on the loaded
+`shosai`, including preparation and any builds the request needed; the five network scenarios were not run.
+
+| Label | Tests | Wall time (s) |
+|---|---:|---:|
+| `build-systemtest:handoff` | 1 | 501.4 |
+| `build-systemtest:live-mmap` | 7 | 398.5 |
+| `build-systemtest:read-only-toolchains` | 1 | 310.0 |
+| `content-addressed-store:callers` | 2 | 300.913 |
+| `build-systemtest:crate-chain` | 3 | 154.3 |
+| `build-systemtest:boundary-real` | 1 | 138.8 |
+| `build-systemtest:toolchains` | 1 | 128.9 |
+| `build-systemtest:store` | 1 | 121.0 |
+| `package-systemtest:install-faults` | 3 | 115.064 |
+| `package-systemtest:candidate` | 6 | 98.165 |
+| `content-addressed-store:corruption` | 3 | 92.932 |
+| `build-systemtest:links` | 2 | 85.0 |
+| `build-systemtest:test-stages` | 1 | 81.9 |
+| `build-systemtest:producer` | 1 | 74.3 |
+| `build-systemtest:products` | 2 | 72.0 |
+| `build-systemtest:ocaml-native` | 2 | 71.4 |
+| `build-systemtest:live` | 2 | 67.6 |
+| `build-systemtest:evaluate-effects` | 1 | 38.3 |
+| `build-systemtest:directory-listing-errors` | 1 | 36.2 |
+| `build-systemtest:c-abi` | 1 | 32.6 |
+| `build-systemtest:scratch` | 5 | 31.7 |
+| `build-systemtest:inspector` | 16 | 31.6 |
+| `build-systemtest:describe` | 4 | 26.3 |
+| `package-systemtest:installed-pair` | 3 | 23.128 |
+| `build-systemtest:summarize` | 5 | 23.0 |
+| `build-systemtest:limits` | 4 | 20.0 |
+| `build-systemtest:write-paths` | 4 | 18.5 |
+| `build-systemtest:exports` | 1 | 16.7 |
+| `package-systemtest:install` | 6 | 16.389 |
+| `build-systemtest:distribution` | 2 | 16.2 |
+| `content-addressed-store:crash` | 1 | 16.111 |
+| `build-systemtest:language` | 5 | 15.2 |
+| `build-systemtest:data-files` | 2 | 15.0 |
+| `build-systemtest:artifacts` | 3 | 14.3 |
+| `sexp-lang:host-parameters` | 10 | 14.247 |
+| `build-systemtest:common-language` | 9 | 13.9 |
+| `build-systemtest:reader-limits` | 1 | 13.8 |
+| `package-systemtest:tool` | 4 | 12.728 |
+| `package-systemtest:install-refusals` | 4 | 10.398 |
+| `build-systemtest:vectors` | 3 | 10.1 |
+| `build-systemtest:witness-starts` | 1 | 10.0 |
+| `build-systemtest:ocaml-compilation` | 2 | 9.4 |
+| `package-systemtest:package-declarations` | 5 | 9.370 |
+| `build-systemtest:affected-summary` | 7 | 9.2 |
+| `build-systemtest:neighbours` | 1 | 8.1 |
+| `package-systemtest:configuration` | 4 | 6.943 |
+| `build-systemtest:crash` | 3 | 6.7 |
+| `package-systemtest:engine-handoff` | 5 | 6.519 |
+| `build-systemtest:ocaml-discovery` | 3 | 6.1 |
+| `build-systemtest:store-layout` | 1 | 5.5 |
+| `build-systemtest:manifest-kind` | 3 | 5.4 |
+| `package-systemtest:work-directory` | 3 | 5.246 |
+| `build-systemtest:catalog-errors` | 2 | 5.2 |
+| `build-systemtest:failure` | 2 | 5.1 |
+| `build-systemtest:manifest-name` | 1 | 5.0 |
+| `build-systemtest:blocked-report` | 2 | 4.3 |
+| `build-systemtest:toolchain-scope` | 1 | 4.1 |
+| `content-addressed-store:source-replay` | 2 | 4.044 |
+| `build-systemtest:store-create` | 1 | 3.8 |
+| `build-systemtest:consumers` | 1 | 3.5 |
+| `content-addressed-store:concurrency` | 2 | 3.204 |
+| `build-systemtest:index-size` | 1 | 3.0 |
+| `bootstrap:zig-fetch` | 7 | 3 |
+| `build-systemtest:nested` | 1 | 2.7 |
+| `build-systemtest:hidden-runs` | 1 | 2.4 |
+| `build-systemtest:installed-evaluates` | 1 | 2.1 |
+| `package-systemtest:vectors` | 1 | 2.067 |
+| `bootstrap:pins` | 3 | 2 |
+| `content-addressed-store:special-files` | 1 | 1.590 |
+| `content-addressed-store:published-table` | 1 | 1.529 |
+| `build-systemtest:ordered-steps` | 1 | 0.7 |
+| `build-systemtest:fresh-environments` | 1 | 0.6 |
+| `bootstrap:chain` | 1 | Not run |
+| `bootstrap:ocaml-real` | 1 | Not run |
+| `bootstrap:rust-real` | 1 | Not run |
+| `bootstrap:rust-update` | 1 | Not run |
+| `bootstrap:zig-real` | 1 | Not run |
 
 ### Not taken
 
