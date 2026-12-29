@@ -14,8 +14,11 @@ Decisions live on `adr`, documentation on `docs`, and acceptance evidence on `mi
 The [bootstrap](./bootstrap/README.md#build-the-bootstrap-chain) builds the first `hlab-build`.
 Use it to build the manifests and check the [store](./foundation/content-addressed-store/README.md#build-and-check)
 and the [build product](./system/build-cli/README.md#verification).
-A revision is good when the [test command](./system/test-cli/docs/cli.md), `hlab-test`, run on it,
-passes: it runs again what changed, and only that. The bootstrap gives a first engine and tests
+The [test command](./system/test-cli/docs/cli.md), `hlab-test run --config FILE` at the root of a
+workspace, says whether its revision is good: it runs again what changed, and only that. A review
+says whether a milestone is complete. Until the native tests are test runs, a build of each product
+runs its native tests, and the suites of the harness are commands run by hand
+([what a host needs](./system/test-cli/docs/host.md)). The bootstrap gives a first engine and tests
 nothing.
 
 ## Layout
