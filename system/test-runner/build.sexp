@@ -33,13 +33,18 @@
   (merge test-fields
     {:executable :internal :stdlib-libraries ["unix"] :c-link-flags []}))
 
-(defn vector-test [source]
+(defn vector-test [source vectors]
   (ocaml-test
     (merge runner-test-fields
-      {:srcs [source] :links runner-links :run-srcs [(glob "tests/vectors/*.tsv")]})))
+      {:srcs [source] :links runner-links :run-srcs vectors})))
 
-(deftarget declaration (vector-test "tests/declaration_test.ml"))
-(deftarget report (vector-test "tests/report_test.ml"))
+(deftarget declaration
+  (vector-test "tests/declaration_test.ml"
+               ["tests/vectors/declaration-accepted.tsv" "tests/vectors/declaration-refused.tsv"
+                "tests/vectors/host-paths-accepted.tsv" "tests/vectors/host-paths-refused.tsv"]))
+(deftarget report
+  (vector-test "tests/report_test.ml"
+               ["tests/vectors/report-accepted.tsv" "tests/vectors/report-refused.tsv"]))
 
 (defn runner-test [source fixtures]
   (ocaml-test

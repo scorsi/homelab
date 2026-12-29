@@ -4,10 +4,9 @@ Plans, runs, supervises, classifies and records test runs.
 
 The project is the library of the product `test` (TEST-ADR-0001, TEST-ADR-0002), with its
 tests and the vocabulary of test files. Two parts are specified here. The first, supervised
-runs, is implemented. Of the second, what stands between a request and a run, the index of
-projects, test files, keys, the index of passes and the reader of the engine's report are
-implemented; planning and the request are specified, and their two interfaces have no
-implementation yet.
+runs, is implemented. So is the second, what stands between a request and a run: the index of
+projects, test files, keys, the index of passes, the reader of the engine's report, planning and
+the request.
 
 The first part knows nothing of the common language nor of the store: a test program run once
 under supervision, the class of that run, and the directory it runs in. The scenario runner is
@@ -55,8 +54,8 @@ language, the store, `hlab-build` and `hlab-package`. The command that uses it i
 | [`Test_artifact_report`](src/test_artifact_report.mli) | The reader of the report of `hlab-build artifacts`. | implemented |
 | [`Test_key`](src/test_key.mli) | The canonical encoding of a run and its key. | implemented |
 | [`Test_passes`](src/test_passes.mli) | The index of passes: lookup, publication, restoration. | implemented |
-| [`Test_plan`](src/test_plan.mli) | Planning and materialization. | interface only |
-| [`Test_request`](src/test_request.mli) | A request from end to end. | interface only |
+| [`Test_plan`](src/test_plan.mli) | Planning and materialization. | implemented |
+| [`Test_request`](src/test_request.mli) | A request from end to end. | implemented |
 
 The implementations are those of the first reading of these documents: where a correction of
 the documents came after them, the documents are the reference.
