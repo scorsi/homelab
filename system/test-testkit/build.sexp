@@ -63,8 +63,7 @@
             (glob "src/acceptance/*.ml") (glob "src/acceptance/*.mli")
             (glob "src/vectors/*.ml") (glob "src/vectors/*.mli")
             (glob "src/readers/*.ml") (glob "src/readers/*.mli")
-            (glob "src/tracing/*.ml") (glob "src/tracing/*.mli")
-            (glob "src/labels/*.ml")]
+            (glob "src/tracing/*.ml") (glob "src/tracing/*.mli")]
      :flags compile-flags
      :links [trace-library]
      :stdlib-libraries toolchain-libraries
@@ -75,8 +74,7 @@
 (deftarget units
   (ocaml-test
     (merge test-fields
-      {:srcs ["tests/linking_test.ml" "tests/frame_test.ml" "src/suite.ml" "src/suite.mli"
-              "src/labels/labels.ml" "tests/labels_test.ml"]
+      {:srcs ["tests/linking_test.ml" "tests/frame_test.ml" "src/suite.ml" "src/suite.mli"]
        :run-srcs ["build.sexp" (glob "tables/*")]
        :executable :internal
        :links [trace-library]

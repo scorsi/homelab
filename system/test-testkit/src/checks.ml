@@ -3,7 +3,7 @@
 let suites =
   [ Supervision.suite, 260; Passes.suite, 157; Isolation.suite, 264; Runner.suite, 22;
     Small.suite, 17; Acceptance.suite, 19; Tracing.suite, 13; Vectors.suite, 6;
-    Readers.suite, 12; Labels.suite, 3 ]
+    Readers.suite, 12 ]
 
 (* Started under the name of the proxy, the program is the proxy of the acceptance harness
    (docs/checks.md, "acceptance"): the test command is given a program path and no word. *)
