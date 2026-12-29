@@ -1918,3 +1918,77 @@ open; since the twelfth, their disposition is recorded in
 The same scenarios in a rootfs (M0009) and in virtual machines (M0012).
 
 ## Review
+
+Reviewed on 2026-12-29 by `claude-opus-5-6`, in a fresh session started for this review. It wrote
+none of the evidence and none of this entry; the same model wrote part of the code (190 of the
+901 commits of `01fb19a..29e5155f` name it). It judged `main` `29e5155f`, the revision of the last
+landing. This section reports; it closes nothing.
+
+**Verdicts on the twelve criteria**: 6 shown, 6 shown otherwise than the criterion says, 0 not
+shown, 0 that cannot be judged. "Otherwise" means that the words of the criterion no longer match
+what exists. Unless a row says more, a criterion is shown at `29e5155f` by the named case of
+`checks acceptance`, in the orchestrator's run of the gate, and again in the reviewer's own run.
+
+| # | Verdict | By what, and what differs |
+|---|---|---|
+| 1 | shown | `planning`: each refusal located, no run directory and no runner started. |
+| 2 | otherwise | `installed-evaluates` compares with a bundle made on the host; `host-paths` probes what is hidden (gate only). A second *request* hits, not a second build: owner's decision of 2026-12-24. |
+| 3 | shown | `ordered-steps`; the reviewer read the report: `zeta`, then `alpha`. |
+| 4 | otherwise | `reuse`, on five runs of a fixture project: a helper, a macro, the runner. The macro is of `test.*`, not of a `test-lang`: owner's decision of 2026-12-24. |
+| 5 | shown | `fresh-environments`. |
+| 6 | shown | `capability`; also asked by hand: `unavailable`, nothing recorded, then a real run. |
+| 7 | otherwise | `corpus`, by a compiled OCaml harness that links nothing of the test product, not a shell one. Recorded as the owner's decision of 2026-12-25, without his words. With a timeout reported as a failure, planted by the reviewer, the case fails. |
+| 8 | otherwise | `effects`: such a build file is refused, it does not evaluate. TEST-ADR-0002, accepted, says so; the owner has not ruled on the criterion's words. |
+| 9 | otherwise | `cleanup`, `corpus`, `checks supervision`. The run directory is removed by the test product, not by the engine: owner's decision of 2026-12-24. The reviewer killed the runner, the supervisor and the command by hand: no process, namespace or mount stayed. |
+| 10 | shown | `corpus`: `finally` logged at 3,000 ms; the run that outlasts its grace ended at 6,000 ms. |
+| 11 | shown | `distribution`; the shell case is gone (`2c20792`). See the first finding below. |
+| 12 | otherwise | The replay last passed at `599ffe02` and was removed by `30f3076b`: at `29e5155f` no replay exists to pass. What ran there is `bootstrap/gate.sh`, exit 0, with the scenario `handoff`; its documented losses are under Known limitations. The native tests pass, but their sources changed. Whether this meets the criterion is the owner's reading. |
+
+**Invariants**: 5 of 6 shown (no effect without a capability, program order, cleanup, only a pass
+reused, the key covers the closure). The sixth, "checked from outside", is shown by criterion 7
+alone, since the handoff replay that it also names is gone.
+
+**Scope**: delivered as the Divergences read it, but for one item that they do not name: the
+test-run contract is "shared with native tests" in its design only. No native test runs through
+it; the build engine runs them.
+
+**What the reviewer ran** at `29e5155f`, on `shosai` (NixOS, Linux 6.18.66 x86-64), with tools
+built from an archive of that revision:
+
+- `checks acceptance` for ten of its nineteen cases: `10 passed, 0 failed`, exit 0. `host-paths`
+  was left out, since it names `/`.
+- `test-command run` for `distribution`, `installed-evaluates`, `ordered-steps` and
+  `fresh-environments`: 5 passes, then 5 hits with no action executed.
+- Three faults planted in the build engine or its vocabulary (a program not stripped, an
+  interpreter kept, a default for `:distribution`): `distribution` fails on each.
+- Not run: the gate, the other nine cases, the other nine suites, and the other scenarios. For
+  these the review rests on the logs of the orchestrator's run.
+
+**Findings**
+
+1. Criterion 11's evidence was missing from this entry. On 2026-12-25 the scenario's author ran
+   60 faulty variants of the test `distribution-builds`, one or more for each check of the shell
+   case, and all failed; a second model added seven failures of its own. The same faults were
+   not run against the shell case.
+2. The owner's words of 2026-12-29 are not under Divergences: the test system alone tests, no
+   gate remains in the end, and this milestone closes on what it delivered. The reading of
+   criterion 12 recorded there, "the gate that replaces it", predates them.
+3. TEST-ADR-0001, as revised on 2026-12-29 and pending the owner's review, has the test command
+   run every test, native ones included, and be installed as `hlab-test`. This milestone
+   delivers neither, and no divergence says so.
+4. The divergence on native tests names the library's sources only. The corpora and tests of the
+   build engine and of the package manager changed too, for the arity check and `files 2`.
+5. `products` lacks SEXP-LANG, CONTENT-ADDRESSED-STORE and PACKAGE, all changed here.
+6. Both things that the Demonstration calls existing, the shell suite and the replay, are gone.
+   What can be replayed is `sh bootstrap/gate.sh WORK`.
+7. Limits not stated above: any change of the workspace reruns every scenario that copies it, and
+   nothing collects the stored files of passes that are no longer indexed.
+8. Still marked as awaiting the owner: the arity check, the supervision as specified, the data
+   kind of `files`, three choices applied as recommended, and the in-place revisions of
+   TEST-ADR-0001 and TEST-ADR-0002.
+
+**Checked against their sources**: the revision, step lines and durations of every replay cited,
+the failed ones that have a log included; the suite and scenario counts from `46692a92` on; the
+three runs of the gate; the totals of the fault tables; the commit counts and the shell and Perl
+line counts. An exit status is on record from `1fb2634b` on. The single verdicts inside the fault
+tables were read, not run again.
