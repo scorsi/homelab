@@ -24,8 +24,9 @@ script, no launcher, no list kept by hand, and no run from nothing as the routin
 
 M0007 delivered the scenarios, the key of a run and the index of passes. What it left is a
 script, `bootstrap/gate.sh`, which gives each request a new index and runs everything from
-nothing. This milestone makes the reuse real and removes the script. Its design is
-`system/test-cli/docs/landing.md`.
+nothing. This milestone makes the reuse real and removes the script. Its contracts are
+TEST-ADR-0001 and TEST-ADR-0002; `system/test-cli/docs/landing.md` is the design note, which
+the milestone turns into the documents of the product.
 
 ## Scope
 
@@ -35,23 +36,24 @@ In:
   fourteen options of `test-command run` become lines of one configuration file, each
   required: the installed `hlab-build` and `hlab-package` with their configurations, the
   store, the action index, the index of passes, the scratch and the work directory. Nothing
-  has a default, and no file is looked for at a fixed place.
+  has a default, and no file is looked for at a fixed place. **A request states no source
+  revision**: the workspace is tested as it is, committed or not.
 - **`hlab-test` installed**: a built package of `system/test-cli`, installed by the package
   system. The runner stays what a scenario names by label.
 - **The scenarios are found**: without a label, the command asks for every scenario of the
-  workspace that its declaration puts in a run on the workspace.
-- **A scenario states how it is asked**, a required field of `defscenario`: of a run on the
-  workspace, with its passes kept; or by name only, always run and never a hit, for a verdict
-  that depends on what no key can hold.
+  workspace that is `:asked :with-workspace`.
+- **A scenario states how it is asked**, the required field `:asked` of `defscenario`:
+  `:with-workspace`, with its passes kept; or `:by-name`, asked by its label alone, run each
+  time and never kept, for a verdict that depends on what no key can hold.
 - **The index of passes is kept between runs**, with the store and the action index.
 - **A key holds every input of a verdict.** The build configuration that a run is given
   enters its key by its bytes. `build-systemtest:hidden-runs`, whose verdict depends on what
   the test configuration hides, and every scenario that needs the network or a program of
-  the host, are by name only.
+  the host, are `:by-name`.
 - **What goes**: `bootstrap/gate.sh`; the scenario `bootstrap:gate-order`; the lists
   `gate.labels`, `on-demand.labels` and `hidden.labels` and the suite `checks labels`; the
   rows `seed-evaluated` and `seed-planned` of `hidden-runs`. Every scenario left in
-  `bootstrap/test.sexp` is by name only. The documents follow.
+  `bootstrap/test.sexp` is `:by-name`. The documents follow.
 
 Out:
 
@@ -62,16 +64,29 @@ Out:
   Until then a change of a toolchain root is followed by a run from nothing.
 - **A narrower copy of the workspace**: 45 scenarios of the build product copy the whole
   workspace, so any change of any file runs them again. Right, and wider than "what
-  changed". Narrowing it is not written as an entry.
+  changed". Narrowing it is M0019, unless the owner puts it here.
 - The pins, the fetch and the update: M0010 and M0011.
 
 ## Prerequisites
 
 - M0007 closed.
 - HOMELAB-ADR-0011 accepted.
-- At opening, TEST-ADR-0001 and TEST-ADR-0002 revised for: the configuration file; the field
-  of a scenario and what "by name only" means for reuse; the build configuration in a key;
-  and whether a request still states a source revision.
+- TEST-ADR-0001 and TEST-ADR-0002 as revised on 2026-12-29, reviewed by the owner: the request
+  and its configuration file, `:asked`, the build configuration in a key, no source revision.
+
+## Contracts
+
+Settled by the two records: the request, the configuration and its lines, `:asked` and what
+`:by-name` means for reuse, what a key holds, the revision of a candidate of a test.
+
+Left to the documents of the product, in this milestone:
+
+- the text of each line of the configuration and of each of its errors;
+- what makes a directory the root of a workspace, and the refusal of one that is not;
+- where the output and the trace of a request are under the work directory;
+- the new version of the encoding of a key, with the bytes of a build configuration, and its
+  known-answer vectors: every pass kept under the old version is a miss once;
+- the package of `hlab-test`, declared in `system/test-cli` as `hlab-build` is in its project.
 
 ## Acceptance criteria
 
@@ -90,15 +105,16 @@ Out:
    given the configuration is made again, and no other.
 7. **What a configuration hides**: `hidden-runs` is not asked by a run without a label; asked
    by name twice, it runs twice.
-8. **What no key holds**: every scenario that is by name only runs each time it is named, and
-   the index of passes never holds an entry of it.
+8. **What no key holds**: every scenario `:by-name` runs each time it is named, and the index
+   of passes never holds an entry of it.
 9. `hlab-test` is installed from a candidate by `hlab-package`, and the installed command
    tests the workspace.
 10. `bootstrap/gate.sh`, `bootstrap:gate-order`, the three lists and `checks labels` are gone.
     No document of `main` says that a script judges a revision.
 11. A run from nothing, with a new index of passes, a new store and a new action index, passes
-    on the reference revision; and each of the planted mistakes of M0007 that a scenario
-    finds makes `hlab-test` exit with 1 on indexes that were kept.
+    on the reference revision. On indexes that were kept, a defect planted in the build
+    engine, one in the package manager and one in the store, each of which a scenario finds,
+    makes `hlab-test` exit with 1: the runs that hold the changed artifact are made again.
 
 ## Invariants
 
@@ -134,8 +150,37 @@ None identified, provided HOMELAB-ADR-0011 is accepted.
 - Nothing collects the files of a pass that is no longer indexed: the store grows.
 - A tool that was wrong leaves passes that are wrong. A run from nothing is the answer, asked
   by a person.
+- The test command and the runner come from one revision (TEST-ADR-0002): a workspace that
+  changes the interface between them is tested by the `hlab-test` that it builds, installed
+  first.
 
 ## Carried from M0007
+
+**How a revision is judged until criterion 10 is met**: by the script `sh bootstrap/gate.sh
+WORK`, from a clean checkout, in a work directory that is new: nine lines `STEP passed`, about
+fifty minutes. It builds from nothing, runs the native tests of the five products, the ten
+suites of `test-testkit:checks`, and asks the test command for the labels of
+`bootstrap/gate.labels`, then for `bootstrap/hidden.labels` with the toolchains hidden. It is
+a temporary arrangement of the register of decisions, and this milestone removes it.
+
+- **A false red of that script**: the suite `checks isolation` compares the whole mount table
+  of the host. When `systemd-tmpfiles-clean` runs during it, two of its cases fail; run again.
+- **The scenarios asked on demand today** are the seven labels of `bootstrap/on-demand.labels`:
+  `bootstrap:chain`, `gate-order`, `ocaml-real`, `rust-real`, `rust-update`, `zig-real`, and
+  `build-systemtest:hidden-runs`, which the script's second request asks. One that is asked
+  by hand is asked with a directory of passes that is new. They become `:by-name`;
+  `gate-order` goes with the script.
+- **Where the scenarios are**: 51 in `system/build-systemtest`, 11 in
+  `system/package-systemtest`, seven in `foundation/content-addressed-store`, one in
+  `foundation/sexp-lang`, eight in `bootstrap/test.sexp`. Each has its rows in a document of
+  its project, `docs/cases.md` or `docs/scenarios.md`, or `bootstrap/tests/README.md`.
+- **No engine is installed on the host today.** The script builds one at each run. The first
+  act of this milestone is to have one: the engine that a run of the script restored, or the
+  seed, once; then the package system installs it.
+- **Observed in M0007 and not changed**: after `bootstrap/tools/update.sh` passes, the pin
+  directory has the mode `0700` and its files `0600`, with the same bytes;
+  `bootstrap/tests/zig-check.sh` and `zig-interrupt.sh` are started by nothing; the keys of
+  two generations of the engine were equal, which no row asserts.
 
 What the owner decided or deferred in M0007 that a later milestone must know.
 
@@ -149,7 +194,7 @@ What the owner decided or deferred in M0007 that a later milestone must know.
 | Rust artifacts hold the scratch path in their debug information | later, 2026-12-27 | M0012, whose fifth criterion compares builds |
 | The build engine cannot clear a scratch directory that holds a directory without write permission | outside the milestone, 2026-12-25 | not placed: a defect of the engine, for the owner |
 | The native tests | « Oui, (a) puis (b) parfait », 2026-12-29: run by the build today, by the test command then | M0018 |
-| The scenarios of the bootstrap | « Oui à la demande seulement », 2026-12-29 | here: by name only; they leave in M0011 but the seed's |
+| The scenarios of the bootstrap | « Oui à la demande seulement », 2026-12-29 | here: `:by-name`; they leave in M0011 but the seed's |
 | What stays native | the language's native targets and their `.cases` corpora, 2026-12-27 and 2026-12-29; the test product judged from outside | HOMELAB-ADR-0011 |
 
 ## Unblocks
