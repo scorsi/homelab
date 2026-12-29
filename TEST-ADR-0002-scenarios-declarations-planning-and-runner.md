@@ -90,7 +90,8 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
   scenario. Its source revision is the word `workspace`, stated by the test command: it is
   prepared from the workspace as it is, which may be no revision, and is never delivered.
   - A scenario that makes a tool of the homelab work on a workspace may place two things of the
-    request: a copy of its workspace, whose files are inputs of the run, and the build
+    request: a copy of its workspace, of the projects and of the entries of the root that
+    the content names, each by its name, whose files are inputs of the run; and the build
     configuration of the request, which locates the toolchains: its bytes are in the key of
     the run. It still names no path.
 - **Toolchains**: until toolchains are packages, those of the host are part of what an
@@ -156,7 +157,8 @@ related: [HOMELAB-ADR-0003, HOMELAB-ADR-0004, HOMELAB-ADR-0005, HOMELAB-ADR-0010
 - With `process`, the host's kernel and file system are shared: paths are hidden, not absent.
 - A pass of a run that built is reused while the copy of its workspace and its build
   configuration are unchanged: what a toolchain root holds beyond its pins is its installer's to
-  keep, as for a build. A scenario that copies the workspace runs again when any file changes.
+  keep, as for a build. A scenario runs again when a file that it copies changes, and fails on
+  one that it reads without copying it.
 
 ## Open questions
 
