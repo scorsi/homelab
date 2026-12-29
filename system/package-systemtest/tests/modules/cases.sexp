@@ -438,7 +438,7 @@
                       (for [key ["eval-time-limit-ms" "eval-memory-limit-bytes" "eval-depth-limit"]]
                         (str key " " (host-config-value host key)))
                       [(str "language-library " repo "/foundation/sexp-lang")]
-                      (for [project ["build-engine" "build-rules-c" "build-rules-ocaml" "build-rules-rust"]]
+                      (for [project ["build-engine" "build-rules-ocaml"]]
                         (str "namespace-project " repo "/system/" project))
                       [(str "toolchain-root ocaml " (host-config-value host "toolchain-root ocaml"))
                        (str "environment PATH " (host-config-value host "environment PATH"))

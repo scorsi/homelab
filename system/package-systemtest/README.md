@@ -12,11 +12,11 @@ removed](docs/cases.md#removed-shell-checks).
 
 | Path | Is |
 |---|---|
-| `build.sexp` | The build file: the project is of the product `package`, and each set of fixtures is a `files` target. |
+| `build.sexp` | The build file: declares the project's membership of the product `package`. |
 | `test.sexp` | The [test file](../test-engine/docs/test-files.md): one `defscenario` for each scenario. |
 | `tests/modules/cases.sexp` | The namespace `package.cases`, which every scenario uses. |
 | `tests/modules/case/NAME.sexp` | The namespace `package.case.NAME` of the scenario `NAME`. |
-| `fixtures/…` | The files that the scenarios place in their environments. |
+| `fixtures/…` | Fixture trees that a scenario names in its workspace copy. |
 
 - **A command of a scenario is an argument vector**, of `hlab-package`, of a tool, or of the
   store's test tool, and never a line of `/bin/sh`: [the

@@ -184,7 +184,6 @@ objects that a test wrote and on fixtures written by hand:
   requirement, line for line; each refusal, on a fixture of its own;
 - `candidate`: each case is written, the store verifies, and `node` reads it back to what
   the table says; `tree-entry-bound` has its count of entries, by the size of its two trees;
-- `vectors`: the two files, with 15 and 53 lines;
 - each wrong command line has the status 2 and writes nothing;
 - the engine that stands in: each line of a plan, on a start that the test makes itself;
   each `report` case, read back by the bytes that the format document gives it; a plan that

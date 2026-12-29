@@ -26,7 +26,8 @@ has a control; a row fails in its own words.
 
 ## What a case is given
 
-One environment, `case`, the same for every scenario of groups 1, 2 and 4.
+One environment, `case`, for every scenario of groups 1, 2 and 4. The tools are shared;
+each scenario states what it copies.
 
 | At | Content | From |
 |---|---|---|
@@ -35,10 +36,16 @@ One environment, `case`, the same for every scenario of groups 1, 2 and 4.
 | `box/` | [the box](../../test-testkit/docs/box.md): `box/box` | `test-testkit:box` |
 | `tracer/` | [the tracer](../../test-testkit/docs/tracer.md#in-an-environment): `tracer/tracer` | `test-testkit:tracer` |
 | `store-tool/cas-test-tool` | the store's test tool | `content-addressed-store-testkit:tool` |
-| `repo/` | the workspace of the request without the seed: its layers and the files of its root, and the toolchain declaration with the pins | `:request :workspace` and `:request :toolchains` |
+| `repo/` | the named projects and fixtures, if any | `:request :workspace` |
+| `repo/toolchains.sexp`, `repo/bootstrap/pins/` | the catalog and pins for builds with the real engine in group 3 | `:request :toolchains` |
 
 Group 3 adds an engine and the build configuration of the request: [its two
 environments](#what-the-group-adds).
+
+The **Copies** line of each scenario names its [workspace
+inputs](../../test-engine/docs/test-files.md#what-a-copy-names). All entry lists are empty.
+The scenarios copy no layer or root document. A change to a file of a copied project or fixture
+can change the run key; the tools and the scenario's own import closure are inputs independently.
 
 ## The support namespace
 
@@ -114,6 +121,8 @@ the row says that [the judge of writes](#the-judge-of-writes) counts no call.
 Objects that the tool writes, and no engine. `LABEL` is `build-cli:hlab-build`.
 
 ### `install-refusals`
+
+**Copies:** None; the case writes the objects it asks the package manager to refuse.
 
 `F` is a directory of the test, with one file, `hlab-build`, executable; `T` is its tree in
 the store. Four tests.
@@ -195,16 +204,111 @@ and the installation is refused.
 
 ### `vectors`
 
+**Copies:** `package-manager` for `tests/vectors/accepted.tsv` and `refused.tsv`; no fixtures or toolchains.
+
 One test. `tool vectors` writes the two files in a directory of the test; each is read back
 and is, byte for byte, the file of the same name under
 `repo/system/package-manager/tests/vectors/`. The first has 15 lines and the second 53.
 
 ### `tool`
 
-The checks of [the tool](../../package-testkit/README.md#checks): three tests, `node`,
-`candidate` and `wrong-command-lines`, on the objects that `candidate` writes and on the
-fixtures of `fixtures/tool/`, nodes written by hand, one for each refusal of `node`. It is
-the tool's own test, as the scenario `inspector` of `build-systemtest` is the inspector's.
+**Copies:** Fixture `tool` for the node specimens, references and hand-written engine reports;
+no projects or toolchains.
+
+The [tool's own checks](../../package-testkit/README.md#checks): `node`, `candidate`,
+`wrong-command-lines` and `engine`. The fixture `fixtures/tool/` holds the hand-written
+node specimens and the expected bytes of the stand-in engine's reports.
+
+The `.obj` files are complete object files for a layout-1, `none`-encoded store.
+Their first five bytes are `HOBJ 00`; the canonical bytes start immediately
+after that. `references.txt` records the size and BLAKE3 id of those canonical
+bytes (`tail -c +6 FILE | cas-test-tool hash-blob`). The `.bin` files are the
+raw envelope bytes, without `HOBJ 00`. The test publishes those with
+`cas-test-tool put-blob`, so the store verifies the bytes as a blob and the
+tool under test reads the malformed envelope.
+
+The byte layouts come from the [store's canonical format](../../../foundation/content-addressed-store/docs/canonical.md)
+and the [package formats](../../package-manager/docs/formats.md). Fixed-width
+integers are little-endian. In the descriptions below, `str` is a four-byte
+length followed by exactly that many ASCII bytes, and every count is four bytes.
+
+#### Accepted fixtures
+
+The reference fields are deliberately synthetic: a read of one node does not
+traverse its references. Each has algorithm `01` between its size and digest.
+Their distinct sizes and digest bytes make a change of rank visible.
+
+| Reference | Kind byte | Size (u64) | Digest bytes (hex) |
+|---|---|---:|---|
+| Tree | `02` | 10 | `00` through `1f` |
+| Left | `03` | 64 | `20` through `3f` |
+| Right | `03` | 65 | `40` through `5f` |
+
+| Field | `candidate.obj` | `rich-package.obj` |
+|---|---|---|
+| Canonical header | `HCAS 03 01` | `HCAS 03 01` |
+| Reference count and list | 2: Left, Right | 3: Tree, Left, Right |
+| Payload length | `45 00 00 00` (69) | `c1 00 00 00` (193) |
+| Payload header | `HPKG 02 01` | `HPKG 01 01` |
+| Name and origin (package only) | absent | `str kit:rich` (8), origin `01` |
+| Platform | `str x86_64-unknown-linux-gnu` (24) | same |
+| Revision (candidate only) | `str r1` (2) | absent |
+| Named/required packages | 2: `str kit:left` (8), `str kit:right` (9) | same |
+| Commands (package only) | absent | 2: `str bin/hlab-a` (10), `str bin/hlab-b` (10) |
+| Artifacts (package only) | absent | 2: `str bin/asset` (9), requirements below; `str bin/hlab-b` (10), requirements below |
+
+For `bin/asset`, the requirement count is 1, followed by tag `01` and
+`str runtime` (7). For `bin/hlab-b`, the count is 2, followed by the same
+beside requirement, then tag `02`, `str kernel` (6), and `str /kernel` (7).
+
+#### Refused fixtures
+
+Fields are unchanged from the stated base except for the following edits.
+In the small package base, keep Tree alone (reference count 1), keep the package
+name, origin and platform, and use zero counts for requires, commands and
+artifacts. Its payload length is 59 (`3b 00 00 00`).
+
+| File | Base | Fields changed |
+|---|---|---|
+| `node-magic.bin` | candidate | `XCAS` in place of `HCAS`, no storage header. |
+| `node-short.bin` | candidate | Keep only `HCAS 03` from the canonical bytes. |
+| `payload-magic.obj` | candidate | `XPKG` in place of `HPKG`. |
+| `payload-short.obj` | candidate | Reference count 0; payload length 5 and payload `HPKG 02` alone. |
+| `kind.obj` | candidate | Payload kind `07`. |
+| `kind-before-version.obj` | candidate | Payload kind `07` and version `02`; the kind is checked first. |
+| `version.obj` | candidate | Payload version `02`. |
+| `origin.obj` | small package | Origin `02`. |
+| `truncated.obj` | candidate | Hand-remove the final `t` of `kit:right`, keep that string's length 9, and reduce the envelope payload length to 68. |
+| `count.obj` | candidate | Named package count `ff ff ff ff`, still followed by the same two strings. |
+| `payload-trailing.obj` | candidate | Append `00` and increase the payload length to 70. |
+| `node-trailing.bin` | candidate | Append `00` outside the payload, leaving its length at 69; no storage header. |
+| `requirement-tag.obj` | small package | Artifact count 1; `str bin/asset` (9); requirement count 1; tag `03`; `str runtime` (7). Payload length 88. |
+| `empty-requirements.obj` | small package | Artifact count 1; `str bin/asset` (9); requirement count 0. Payload length 76. |
+| `reference-kind.obj` | candidate | Tree in place of Left. Both are well-formed store references; the candidate position requires a node. |
+| `reference-algorithm.bin` | candidate | Left's algorithm byte is `02`; no storage header. |
+| `reference-count.obj` | candidate | Reference count 1, Right removed, both labels still present in the payload. |
+
+#### Stand-in engine reports
+
+`engine-reports.hex` has one hand-written byte string per `report` case, from
+the [artifact report format](../../build-engine/docs/formats.md#artifact-report).
+The first word is the plan case; the spaces between byte fields are not
+part of the file the engine must write.
+
+Each row begins with `HBLD 07 01`, followed by the consumer string (four-byte
+little-endian length and ASCII `build-cli`, 9 bytes, or `other`, 5 bytes) and
+a four-byte target count. Each target has its label string (`build-cli:alpha`,
+15 bytes; `build-cli:unexpected`, 20; `build-cli:zulu`, 14), producer tag `01`,
+toolchain string `ocaml` (5), platform string `x86_64-unknown-linux-gnu` (24),
+and artifact count `00000000`. There are no artifact bytes or trailer.
+
+| Case | Consumer | Target count and sorted target suffixes |
+|---|---|---|
+| `empty-outputs` | `build-cli` | 2: `alpha`, `zulu` |
+| `consumer` | `other` | 2: `alpha`, `zulu` |
+| `different-labels` | `build-cli` | 2: `alpha`, `unexpected` |
+| `more-labels` | `build-cli` | 3: `alpha`, `unexpected`, `zulu` |
+| `no-target` | `build-cli` | 0 |
 
 ## Group 2: an engine that stands in
 
@@ -226,6 +330,9 @@ this group, an empty `private/` beside `destination/`, and the case has `:privat
 `:index`, `:scratch` and `:trace`, the paths that a command of the case is given.
 
 ### `engine-handoff`
+
+**Copies:** `sexp-lang` and `package-manager` to evaluate declarations; `build-cli` for the
+package declaration the case replaces; no fixtures or toolchains.
 
 Five tests. Each creates a store.
 
@@ -316,6 +423,10 @@ that no engine is needed; the plan is `record DIR/seen`, `exit 0`; `--work` is
 
 ### `package-declarations`
 
+**Copies:** `sexp-lang` and `package-manager` to evaluate declarations, `build-engine` for
+declarations the case writes, and `build-cli` for the package with a missing command in the
+stand-in's report; no fixtures or toolchains.
+
 Five tests. Each creates a store; `B` is `repo/system/build-engine/package.sexp`, which the
 repository does not have and the test writes; `P` is `(ns package (:require [package.core
 :refer [defpackage]]))`, its first line.
@@ -362,6 +473,9 @@ a revision of its own: the store is kept; one start of the box does that verb wi
 
 ### `configuration`
 
+**Copies:** `sexp-lang` and `package-manager` to evaluate declarations, `build-engine` for the
+witness declaration the case writes; no fixtures or toolchains.
+
 `B` is a package without build, `witness`, as above; every command is `candidate` of
 `build-engine:witness` with `untouched-engine` and `--config F`, `F` being the file of the
 row. `C` is the configuration that `write-configs` writes: `package-manager-config 1`,
@@ -406,6 +520,9 @@ the same reader.
 
 ### `work-directory`
 
+**Copies:** `sexp-lang` and `package-manager` to evaluate the declaration in the small
+workspace; no fixtures or toolchains.
+
 The candidate is refused, or made, before any engine: `--hlab-build` is `/unused-engine`,
 where nothing is. Three tests.
 
@@ -441,6 +558,9 @@ that starts with `hlab-package.`: **a work directory may hold the four; only its
 directory is written**.
 
 ### `install`
+
+**Copies:** `sexp-lang` and `package-manager` to evaluate declarations, `build-engine` for the
+empty-package declarations `empty-install` writes; no fixtures or toolchains.
 
 No engine and no build: the candidate is [the tool's](../../package-testkit/README.md),
 `valid`, on the tree `T` of a directory `F` of the test with two files, `first`, plain, and
@@ -530,10 +650,11 @@ without that check ([a scenario may name any package of the
 workspace](../../test-engine/docs/planning.md#asking-the-package-manager)), and the package
 of the engine is public: it is how another product has the engine. No export changes.
 
-Two environments. `case-engine` is `case` with:
+Two environments. `case-engine` has the shared case tools and adds:
 
 | At | Content | From |
 |---|---|---|
+| `repo/` | language and vocabulary projects, fixture `packaged`, and the catalog and pins | the workspace and toolchains contents |
 | `engine/` | the engine, installed: `engine/hlab-build`, with its four other files | a root: the packages `["build-cli:hlab-build"]`, for the platform of the toolchain, `x86_64-unknown-linux-gnu` |
 | `host-config` | the build configuration of the request | `:request :build-config` |
 
@@ -581,6 +702,10 @@ files: `NAME`, `NAME-real`, `ld-linux-x86-64.so.2`, `libc.so.6`, `libm.so.6`; th
 three are the same bytes in both.
 
 ### `candidate`
+
+**Copies:** `sexp-lang` for the language library, `package-manager` for the package vocabulary,
+`build-engine` and `build-rules-ocaml` for the fixture engine
+configuration; fixture `packaged` for the two sample projects; catalog and pins for the real build.
 
 `case-engine`. Six tests, each on `packaged` of its own. **It builds no target of the
 repository**: the two programs of the fixture, by the pinned OCaml compiler, in each test
@@ -654,6 +779,10 @@ platform is seen.
 
 ### `installed-pair`
 
+**Copies:** `sexp-lang` for the language library, `package-manager` for the package vocabulary,
+`build-engine` and `build-rules-ocaml` for the fixture engine
+configuration; fixture `packaged` for the sample projects; catalog and pins for the real build.
+
 `installed`. Three tests. `engine/` is the root of the engine's package alone;
 `installed/` the root of the package manager's, which requires it; `packager/` the
 distribution of the package manager as it is built.
@@ -695,6 +824,9 @@ twice, each in a store, an index, a scratch and a private directory of its own: 
 ## Group 4: an installation and a candidate under failed calls
 
 ### `install-faults`
+
+**Copies:** `sexp-lang` and `package-manager` to evaluate the package declaration of the small
+workspace used by the candidate matrix; no fixtures or toolchains.
 
 `case`, which has the tracer. No engine and no build. Three tests, each a **matrix**: one
 normal run under the tracer gives the sites, and each site is one run more, in a parent of

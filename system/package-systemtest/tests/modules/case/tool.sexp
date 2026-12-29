@@ -1,11 +1,11 @@
 (ns package.case.tool
   (:require [package.cases :refer [box create-store import keep-tree kept? object-path
                                    listing operation-timeout-ms relative root start-case store-tool tool]]
-            [sexp-lang.string :refer [ends-with? join last-index-of split split-lines starts-with?]]
+            [sexp-lang.string :refer [join last-index-of split split-lines starts-with?]]
             [sexp-lang.test :refer [deftest is]]
             [test.scenario :as t]))
 
-(def fixtures "fixtures")
+(def fixtures "repo/system/package-systemtest/fixtures/tool")
 (def platform "x86_64-unknown-linux-gnu")
 (def label "build-cli:hlab-build")
 
@@ -243,14 +243,7 @@
           (check-result (invoke e "candidate" [store "valid" tree])
                         1 "" (str "tool: " path " exists with other bytes\n")
                         "publishing where different bytes already exist")
-          (is (kept? e store) "a conflicting publication leaves the store identical"))))
-    ; The separate vectors scenario owns byte-for-byte comparison with the committed vectors.
-    (box e ["mkdir" "vectors"])
-    (tool e ["vectors" (str (root e) "/vectors")])
-    (for [[file expected] [["accepted.tsv" 15] ["refused.tsv" 53]]]
-      (let [text (t/read-file e (str "vectors/" file) operation-timeout-ms)]
-        (is (ends-with? text "\n") (str file " ends in LF"))
-        (is (= expected (dec (count (split text "\n" -1)))) (str file ": expected number of lines"))))))
+          (is (kept? e store) "a conflicting publication leaves the store identical"))))))
 
 (def usage
   (str "tool node CAS-TEST-TOOL STORE REF\n"
@@ -338,7 +331,7 @@
           expected (into {}
                          (for [line (split-lines
                                      (t/read-file e
-                                                  "repo/system/package-systemtest/fixtures/tool/engine-reports.hex"
+                                                  (str fixtures "/engine-reports.hex")
                                                   operation-timeout-ms))]
                            (let [[name & fields] (split line " ")]
                              [name (apply str fields)])))]
