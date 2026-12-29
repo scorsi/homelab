@@ -36,57 +36,24 @@ internal steps:
   stubs and the store's static library. It writes `build-engine/hlab-build` and its pinned C
   runtime in `build-engine/lib` within the run directory and prints the engine's path.
 
-The bootstrap builds only the seed library and engine, not the test executables. [The gate](#run-the-gate)
-builds the repository's products with that engine, and runs their tests; the [commands of the
+The bootstrap builds only the seed library and engine, not the test executables. That engine
+builds the repository's products and runs their native tests; the [commands of the
 store](../foundation/content-addressed-store/README.md#build-and-check) build and check the store alone.
 
 The [`bootstrap:chain` scenario](tests/README.md#chain), asked on demand with network access,
 replays the chain on a restricted `PATH`, checks containment, and has the produced `hlab-build`
 evaluate the checkout's `build.sexp` files.
 
-## Run the gate
+## A first engine, and nothing after it
 
-**A landing is judged by this command.** From a clean checkout on x86-64 Linux, choose a fresh,
-absolute, private `work` directory outside the checkout and run:
+The bootstrap is a seed (HOMELAB-ADR-0011): it gives a first engine, once, when none can be
+used. **It tests nothing, and no test or criterion starts from it.** A revision is good when
+`hlab-test`, run on it, passes. What a person does with the first engine to have an installed
+one is in [the host's document](../system/test-cli/docs/host.md).
 
-```sh
-sh bootstrap/gate.sh "$work"
-```
-
-**The revision passes when the command exits with status 0**, after its nine lines: `workspace`,
-`bootstrap`, `language`, `store`, `build`, `package-and-test`, `checks`, `scenarios` and `hidden`,
-each followed by `passed`. Status 1 names the first step that failed, and its log; status 2 is a
-refusal before any step starts.
-
-- The gate builds from `HEAD`, in an archive of that revision, and keeps both streams of each step
-  in `WORK/STEP.log`. Its [design](../system/test-cli/docs/gate.md) says what each step starts and
-  why it is there, and [what the host must
-  have](../system/test-cli/docs/gate.md#what-the-host-must-have).
-- It builds the repository from its pins and runs its native tests; starts the [suites of the test
-  product](../system/test-cli/docs/verification.md#the-suites-of-the-test-product); then asks the
-  test command for the scenarios of `gate.labels`, and in a [second
-  request](../system/test-cli/docs/gate.md#the-hidden-request) for those of `hidden.labels`, which
-  must run without the toolchains.
-- That the engine rebuilds itself and the store identically, reuses all of it, and executes after an
-  edit what the edit requires and nothing else, is one of those scenarios,
-  [`build-systemtest:handoff`](../system/build-systemtest/docs/cases.md#handoff).
-- **A new scenario is added to one of two lists**: `gate.labels`, or `on-demand.labels`, of those
-  that are asked for by hand or by the second request. The suite `labels` fails on one that is in
-  neither.
-- Whoever changes `gate.sh` asks for the scenario [`bootstrap:gate-order`](tests/README.md#gate-order)
-  by hand: the gate does not check its own order.
-
-Allow several GiB for toolchains, stores, outputs and suite fixtures. The bootstrap may fetch pinned
-archives; a new `WORK` may hold the `bootstrap/cache` of an earlier run, which it verifies again.
-
-Nothing may change a directory that leads to the toolchains while the gate runs: the engine then
-stops with `error inputs-changed DIRECTORY`. The daily cleaning of `/tmp` does it to a gate that
-works under `/tmp`; such a failure names a directory above the work directory, and the gate is run
-again.
-
-The gate demonstrates a process-level handoff on the running host, not the offline recovery VM or
-power-loss resilience. A restricted `PATH` is not a filesystem sandbox and the engine is not
-a sandbox. See the [Zig host metadata probes](../system/build-engine/docs/execution.md#known-limitation-zigs-embedded-clang-probes-the-host).
+The work directory may hold the `cache` of an earlier run, which is verified again. A restricted
+`PATH` is not a filesystem sandbox and the engine is not a sandbox. See the [Zig host metadata
+probes](../system/build-engine/docs/execution.md#known-limitation-zigs-embedded-clang-probes-the-host).
 
 ## Fetch one toolchain
 
@@ -228,12 +195,12 @@ candidate before adoption: authentication alone does not establish runtime compa
 
 ## Replays and checks
 
-The gate's [`bootstrap:pins` scenario](tests/README.md#pins) replaces `tests/pins-check.sh`.
+The [`bootstrap:pins` scenario](tests/README.md#pins) replaces `tests/pins-check.sh`; it and
+[`bootstrap:zig-fetch`](tests/README.md#zig-fetch) are asked by name, without the network.
 
 | Command | Checks |
 |---|---|
 | `tests/zig-check.sh WORK MINISIGN` | Local fixtures: missing arguments and prerequisites, URL fallback, cache reuse, tampered archives and signatures, interrupted cache and pin publication. A fixture compiler must not run. |
-| `gate.sh WORK` | [The gate](#run-the-gate): every product, every native test, the suites of the test product and the scenarios. |
 
 The following scenarios use real archives and are asked on demand with network access:
 

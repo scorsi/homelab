@@ -1,7 +1,0 @@
-bootstrap:chain
-bootstrap:gate-order
-bootstrap:ocaml-real
-bootstrap:rust-real
-bootstrap:rust-update
-bootstrap:zig-real
-build-systemtest:hidden-runs
